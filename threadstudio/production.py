@@ -89,6 +89,13 @@ class ProductionQueue:
                     if profile:correct_posts(data,public_profile(profile),self.store,log)
                     else:log('Đã bật AI sửa lời đọc nhưng chưa cấu hình AI (mở Duyệt comment → Cấu hình AI) — dùng từ điển thường.')
                 except Exception as e:log('AI sửa lời đọc bị bỏ qua: '+str(e))
+            pack=(self.store.get_setting('spoken_packs',{}) or {}).get(job['source'])
+            if pack and data and data.get('posts'):
+                try:  # Muse's pre-written reading wins over dictionary and AI alike
+                    from .spoken_pack import apply_pack
+                    n=apply_pack(data,pack)
+                    if n:log(f'Lời đọc có sẵn (file Muse): đã áp cho {n} đoạn.')
+                except Exception as e:log('Áp file lời đọc bị bỏ qua: '+str(e))
             self.store.update_job(jid,status='rendering',progress=0)
             output=self.renderer(data,job['output'],**options,log=log,progress=lambda p:self.store.update_job(jid,progress=float(p)),cancel=event)
             title=job['title']

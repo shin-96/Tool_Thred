@@ -1,5 +1,11 @@
 # Threads Studio Pro
 
+## Bản 2.8 — File lời đọc có sẵn (Muse viết): app lấy comment gốc, đọc theo lời đọc trong file
+
+- Quy trình mới: Muse săn bài và **viết sẵn lời đọc** cho từng comment (giữ nguyên văn, sửa chính tả + mở rộng viết tắt theo ngữ cảnh; tục viết tắt đọc theo chữ cái kiểu "vờ lờ / đờ mờ mờ"; tục viết rõ quá nặng thì che). Kết quả là 1 file JSON (`tool_thred_spoken_pack`) gồm link bài + cặp (comment gốc ↔ lời đọc).
+- Trong app: tab Tạo video → nút **Nhập file lời đọc** → chọn file. Sau đó cứ thêm các link đó vào hàng đợi như thường: app vẫn lấy comment gốc từ Threads (thẻ chữ, avatar, media, số liệu là dữ liệu thật), nhưng đoạn nào khớp với file thì **đọc đúng lời đọc trong file** — file thắng cả từ điển lẫn AI tự sửa. Mở "Xem & chọn bình luận" cũng thấy sẵn lời đọc của file để kiểm tra.
+- Comment nào Threads lấy về mà không có trong file (comment mới, khác chữ) thì dùng pipeline cũ bình thường. Nhật ký chạy job ghi rõ "Lời đọc có sẵn (file Muse): đã áp cho N đoạn".
+
 ## Bản 2.7 — HeyGen Turbo Free: điền sẵn tất cả, chỉ nhập key + chọn giọng
 
 - Ở tab cấu hình API giọng đọc, chọn loại **HeyGen Turbo Free**: endpoint, model `heygen-voice-1-turbo-free` và header `X-Api-Key` đã điền sẵn. Bro chỉ cần **dán API key** rồi bấm **Tải list giọng HeyGen** — danh sách giọng public hiện thành list để chọn, chọn xong Voice ID tự điền. Lưu cấu hình là dùng như mọi giọng API khác (chọn ở Tạo hàng loạt / Hàng đợi).

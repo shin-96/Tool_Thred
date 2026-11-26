@@ -91,6 +91,7 @@ class Workspace(ctk.CTk):
         self.sources.insert('1.0','https://www.threads.com/@nguyenhoang9292/post/DgJ0tcYj8Rp')
         actions=ctk.CTkFrame(left,fg_color='transparent');actions.pack(fill='x',padx=10)
         self.button(actions,'Nhập TXT / CSV',self.import_links,width=140);self.button(actions,'Nhập dự án',self.import_projects,width=130)
+        self.button(actions,'Nhập file lời đọc',self.import_spoken_pack,width=150)
         self.picked_data=self.store.get_setting('picked_projects',{});self.fetched_data={}
         self.button(actions,'Xem & chọn bình luận',self.pick_comments,width=175)
         self.button(actions,'Đăng nhập Threads',self.login_threads,width=150)
@@ -190,6 +191,10 @@ class Workspace(ctk.CTk):
         self.background(task)
 
     def open_comment_picker(self,url,data):
+        pack=(self.store.get_setting('spoken_packs',{}) or {}).get(url)
+        if pack:
+            from threadstudio.spoken_pack import apply_pack
+            apply_pack(data,pack)
         from threadstudio.review_ui import CommentReview
         def save(reviewed):
             self.picked_data[url]=reviewed
@@ -218,6 +223,20 @@ class Workspace(ctk.CTk):
             else:links=[line.strip() for line in text.splitlines() if line.strip()]
             self.sources.delete('1.0','end');self.sources.insert('1.0','\n'.join(links));self.info.configure(text=f'Đã nhập {len(links)} dòng; chưa thêm vào hàng đợi.')
         except Exception as e:messagebox.showerror('Không đọc được danh sách',str(e))
+
+    def import_spoken_pack(self):
+        p=filedialog.askopenfilename(filetypes=[('File lời đọc (JSON)','*.json')])
+        if not p:return
+        try:
+            from threadstudio.spoken_pack import parse_pack
+            parsed=parse_pack(Path(p).read_text(encoding='utf-8-sig'))
+            packs=self.store.get_setting('spoken_packs',{}) or {}
+            total=0
+            for url,mapping in parsed.items():
+                packs.setdefault(url,{}).update(mapping);total+=len(mapping)
+            self.store.setting('spoken_packs',packs)
+            self.info.configure(text=f'Đã nhập lời đọc có sẵn: {len(parsed)} bài, {total} đoạn. Thêm các link đó vào hàng đợi là app tự đọc theo lời đọc trong file.')
+        except Exception as e:messagebox.showerror('Không nhập được file lời đọc',str(e))
 
     def import_projects(self):
         paths=filedialog.askopenfilenames(filetypes=[('Dự án Threads','*.json')])
