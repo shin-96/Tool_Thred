@@ -288,7 +288,7 @@ def synthesize_censored(spoken, voice, audio, log, cancel, fallback, voice_api=N
     return label
 
 
-def render(data, output, style='center', background='', music='', voice='ms-MY-YasminNeural', speech=True, speed=175, max_posts=12, resolution=720, log=print, progress=lambda x:None, cancel=None, speech_fallback=True,voice_api=None,edits=None,funny_only=False,music_volume=0.12,voice_volume=1.0,censor_beep=True,speech_replacements=None,sfx_pop=True):
+def render(data, output, style='center', background='', music='', voice='ms-MY-YasminNeural', speech=True, speed=175, max_posts=12, resolution=720, log=print, progress=lambda x:None, cancel=None, speech_fallback=True,voice_api=None,edits=None,funny_only=False,music_volume=0.12,voice_volume=1.0,censor_beep=True,speech_replacements=None,sfx_pop=True,media_audio=True,media_volume=0.35,media_full=True,media_full_max=300):
     if not shutil.which('ffmpeg') or not shutil.which('ffprobe'):
         raise RuntimeError('Cần FFmpeg và ffprobe trong PATH. Chạy CAI_DAT.cmd.')
     if style not in {'center','top','grid'}:raise ValueError('Mẫu không hợp lệ.')
@@ -305,7 +305,7 @@ def render(data, output, style='center', background='', music='', voice='ms-MY-Y
     work=output.parent/(output.stem+'_project');work.mkdir(exist_ok=True)
     cache=work/'avatars';cache.mkdir(exist_ok=True)
     (work/'source.json').write_text(json.dumps(data,ensure_ascii=False,indent=2),encoding='utf8')
-    settings=dict(style=style,background=str(background),music=str(music),voice=voice,speech=speech,speed=speed,max_posts=max_posts,resolution=resolution,speech_fallback=speech_fallback,voice_api=voice_api,edits=edits,funny_only=funny_only,music_volume=music_volume,voice_volume=voice_volume,censor_beep=censor_beep,speech_replacements=speech_replacements)
+    settings=dict(style=style,background=str(background),music=str(music),voice=voice,speech=speech,speed=speed,max_posts=max_posts,resolution=resolution,speech_fallback=speech_fallback,voice_api=voice_api,edits=edits,funny_only=funny_only,music_volume=music_volume,voice_volume=voice_volume,censor_beep=censor_beep,speech_replacements=speech_replacements,media_audio=media_audio,media_volume=media_volume,media_full=media_full,media_full_max=media_full_max)
     (work/'render_settings.json').write_text(json.dumps(settings,ensure_ascii=False,indent=2),encoding='utf8')
     if style!='grid':
         background=Path(background) if background else ROOT/'assets'/'gameplay.mp4'
@@ -360,18 +360,35 @@ def render(data, output, style='center', background='', music='', voice='ms-MY-Y
         if s.get('media') and s['media'][0]!='video':
             try:run(['ffmpeg','-v','error','-loop','1','-framerate','30','-i',s['media'][1],'-t','0.3','-f','null','-'],cancel)
             except Exception:log(f'Cảnh {i+1}: file ảnh đính kèm không đọc được, dùng nền thường.');s={**s,'media':None,'media_box':None}
+        # Attached video: play it in full and keep its own sound (mixed under
+        # the narration). The scene stretches to the clip length when the clip
+        # is longer than the reading; media_full_max caps pathological cases
+        # (e.g. an hour-long clip) so one scene cannot swallow the video.
+        media_full_play=False; media_has_audio=False
+        if s.get('media') and s['media'][0]=='video':
+            try:
+                minfo=probe(s['media'][1]); mdur=float(minfo['format'].get('duration',0) or 0)
+                media_has_audio=bool(media_audio) and any(st.get('codec_type')=='audio' for st in minfo.get('streams',[]))
+                if media_full and mdur>dur:
+                    extend=min(mdur,float(media_full_max)) if media_full_max else mdur
+                    if extend>dur:
+                        if mdur>extend:log(f'Cảnh {i+1}: clip dài {mdur:.0f} giây, chỉ chạy {extend:.0f} giây đầu theo giới hạn media_full_max.')
+                        else:log(f'Cảnh {i+1}: kéo dài cảnh thành {extend:.0f} giây để chạy hết clip đính kèm.')
+                        dur=extend; media_full_play=True
+            except Exception:pass
         out=work/f'segment_{i:03}.mp4';cmd=['ffmpeg','-hide_banner','-loglevel','error','-y']
+        media_idx=None
         if style=='grid':
             cmd+=['-loop','1','-framerate','30','-i',png]
             vf=f'[0:v]scale={resolution}:{int(resolution*16/9)//2*2},format=yuv420p[v]';aidx=1
         elif s.get('media_box'):
             bx,by,bw,bh=s['media_box']
             cmd+=['-stream_loop','-1','-ss',str(elapsed%float(probe(background)['format']['duration'])),'-i',background,'-loop','1','-framerate','30','-i',png]
-            if s['media'][0]=='video':cmd+=['-stream_loop','-1','-i',s['media'][1]]
+            if s['media'][0]=='video':cmd+=[] if media_full_play else ['-stream_loop','-1'];cmd+=['-i',s['media'][1]];media_idx=2
             else:cmd+=['-loop','1','-framerate','30','-i',s['media'][1]]
             vf=f'[0:v]scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,setsar=1[bg];[2:v]scale={bw}:{bh}:force_original_aspect_ratio=decrease,pad={bw}:{bh}:(ow-iw)/2:(oh-ih)/2:color=black@0,format=rgba[m];[bg][m]overlay={bx}:{by}:shortest=1[tmp];[tmp][1:v]overlay=0:0:shortest=1,scale={resolution}:{int(resolution*16/9)//2*2},format=yuv420p[v]';aidx=3
         elif s.get('media') and s['media'][0]=='video':
-            cmd+=['-stream_loop','-1','-i',s['media'][1],'-loop','1','-framerate','30','-i',png]
+            cmd+=[] if media_full_play else ['-stream_loop','-1'];cmd+=['-i',s['media'][1],'-loop','1','-framerate','30','-i',png];media_idx=0
             vf=f'[0:v]scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,setsar=1[bg];[bg][1:v]overlay=0:0:shortest=1,scale={resolution}:{int(resolution*16/9)//2*2},format=yuv420p[v]';aidx=2
         elif s.get('media'):
             cmd+=['-loop','1','-framerate','30','-i',s['media'][1],'-loop','1','-framerate','30','-i',png]
@@ -381,7 +398,10 @@ def render(data, output, style='center', background='', music='', voice='ms-MY-Y
             vf=f'[0:v]scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,setsar=1[bg];[bg][1:v]overlay=0:0:shortest=1,scale={resolution}:{int(resolution*16/9)//2*2},format=yuv420p[v]';aidx=2
         if speech and spoken:cmd+=['-i',audio]
         else:cmd+=['-f','lavfi','-i','anullsrc=r=44100:cl=stereo']
-        cmd+=['-filter_complex_threads','2','-filter_complex',vf+f';[{aidx}:a]apad,aresample=44100[a]','-map','[v]','-map','[a]','-t',f'{dur:.3f}','-r','30','-c:v','libx264','-threads','4','-preset','veryfast','-crf','20','-c:a','aac','-ar','44100','-ac','2','-movflags','+faststart',out]
+        if media_has_audio and media_idx is not None:
+            af=f'[{aidx}:a]apad,aresample=44100[vv];[{media_idx}:a]volume={float(media_volume):.3f},apad,aresample=44100[mm];[vv][mm]amix=inputs=2:duration=first:normalize=0[a]'
+        else:af=f'[{aidx}:a]apad,aresample=44100[a]'
+        cmd+=['-filter_complex_threads','2','-filter_complex',vf+';'+af,'-map','[v]','-map','[a]','-t',f'{dur:.3f}','-r','30','-c:v','libx264','-threads','4','-preset','veryfast','-crf','20','-c:a','aac','-ar','44100','-ac','2','-movflags','+faststart',out]
         run(cmd,cancel);parts.append(out);timeline.append({'start':round(elapsed,3),'duration':round(dur,3),'post_index':s['post_index'],'page':s['page'],'author':s['author'],'text':s['text'],'spoken':spoken,'voice':actual_voice});elapsed+=dur;progress((i+1)/(len(segments)+1))
     concat=work/'concat.txt';concat.write_text('\n'.join("file '"+p.name+"'" for p in parts),encoding='utf8')
     joined=work/'joined.mp4'

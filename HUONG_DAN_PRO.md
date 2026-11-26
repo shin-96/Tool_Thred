@@ -1,5 +1,14 @@
 # Threads Studio Pro
 
+## Bản 2.5 — Video đính kèm: giữ tiếng gốc + chạy hết clip
+
+Trước đây video đính kèm chỉ có hình: tiếng gốc bị bỏ và clip bị cắt/lặp theo độ dài giọng đọc. Nay ô **Giữ tiếng gốc của video đính kèm (âm lượng vừa phải, chạy hết clip)** ở tab tạo video (mặc định bật, lưu được vào preset) điều khiển hai việc:
+
+- **Tiếng gốc được trộn dưới giọng đọc** ở mức âm lượng vừa phải (35%) — giọng đọc vẫn là chính, tiếng clip giữ không khí. Clip không có rãnh tiếng thì bỏ qua như cũ.
+- **Cảnh chứa clip được kéo dài bằng đúng độ dài clip** nếu clip dài hơn phần đọc, để clip chạy hết một lượt thay vì bị cắt giữa chừng. Clip ngắn hơn phần đọc vẫn lặp lại như trước. Giới hạn an toàn: một cảnh tối đa 300 giây phần clip (tham số `media_full_max` trong render) để clip dài hàng chục phút không nuốt trọn video; vượt giới hạn app ghi log rõ ràng.
+
+Tắt ô này thì render quay lại đúng hành vi cũ: chỉ hình, độ dài cảnh theo giọng đọc.
+
 ## Bản 2.4 — AI sửa chính tả & viết tắt (API free)
 
 Trong **Duyệt comment & sửa lời đọc** có thêm hàng **AI**: chọn cấu hình rồi bấm **AI sửa lời đọc**. AI nhận toàn bộ đoạn chưa sửa tay trong một lần gọi, sửa lỗi chính tả/thêm dấu và mở rộng từ viết tắt theo ngữ cảnh (ví dụ `hn` là "hôm nay" hay "Hà Nội" tùy câu) — thay cho việc ngồi sửa từng đoạn và thêm từng từ vào từ điển. Từ viết tắt mới AI dùng mà từ điển riêng chưa có sẽ **tự được học vào từ điển riêng**, lần sau từ điển nội bộ xử lý được ngay cả khi không gọi AI. Lời đọc đã sửa tay, đoạn để im lặng và lựa chọn Đọc theo chữ gốc không bị AI đụng vào. AI lỗi/hết hạn mức thì app báo rõ và giữ nguyên nội dung — không chặn việc dựng video.
