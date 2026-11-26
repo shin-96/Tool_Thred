@@ -1,5 +1,10 @@
 # Threads Studio Pro
 
+## Bản 2.9 — Lời đọc cho bài chữ-trong-ảnh
+
+- File lời đọc hỗ trợ thêm kiểu đoạn `post_index` (0 = bài gốc): dùng khi nội dung thật của bài nằm trong ẢNH đính kèm còn caption trống hoặc chỉ là "?". App đọc đoạn viết sẵn cho đúng vị trí đó, bất kể chữ fetch được là gì.
+- Cách cũ (khớp theo nội dung gốc) giữ nguyên; file mẫu cũ vẫn nhập bình thường.
+
 ## Bản 2.8 — File lời đọc có sẵn (Muse viết): app lấy comment gốc, đọc theo lời đọc trong file
 
 - Quy trình mới: Muse săn bài và **viết sẵn lời đọc** cho từng comment (giữ nguyên văn, sửa chính tả + mở rộng viết tắt theo ngữ cảnh; tục viết tắt đọc theo chữ cái kiểu "vờ lờ / đờ mờ mờ"; tục viết rõ quá nặng thì che). Kết quả là 1 file JSON (`tool_thred_spoken_pack`) gồm link bài + cặp (comment gốc ↔ lời đọc).

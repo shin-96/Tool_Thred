@@ -232,8 +232,10 @@ class Workspace(ctk.CTk):
             parsed=parse_pack(Path(p).read_text(encoding='utf-8-sig'))
             packs=self.store.get_setting('spoken_packs',{}) or {}
             total=0
-            for url,mapping in parsed.items():
-                packs.setdefault(url,{}).update(mapping);total+=len(mapping)
+            for url,slot in parsed.items():
+                cur=packs.setdefault(url,{'by_text':{},'by_index':{}})
+                if 'by_text' not in cur:cur=packs[url]={'by_text':dict(cur),'by_index':{}}
+                cur['by_text'].update(slot['by_text']);cur['by_index'].update({str(k):v for k,v in slot['by_index'].items()});total+=len(slot['by_text'])+len(slot['by_index'])
             self.store.setting('spoken_packs',packs)
             self.info.configure(text=f'Đã nhập lời đọc có sẵn: {len(parsed)} bài, {total} đoạn. Thêm các link đó vào hàng đợi là app tự đọc theo lời đọc trong file.')
         except Exception as e:messagebox.showerror('Không nhập được file lời đọc',str(e))
