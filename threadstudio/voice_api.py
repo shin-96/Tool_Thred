@@ -13,8 +13,9 @@ import requests
 
 from .secrets import protect,unprotect
 
-KINDS=['OpenAI / tương thích','ElevenLabs','Azure Speech','HTTP JSON tùy chỉnh']
-DEFAULTS={KINDS[0]:{'endpoint':'https://api.openai.com/v1/audio/speech','model':'gpt-4o-mini-tts','voice':'coral','key_header':'Authorization','key_prefix':'Bearer '},KINDS[1]:{'endpoint':'https://api.elevenlabs.io/v1/text-to-speech/{voice}','model':'eleven_multilingual_v2','voice':'','key_header':'xi-api-key','key_prefix':''},KINDS[2]:{'endpoint':'https://southeastasia.tts.speech.microsoft.com/cognitiveservices/v1','model':'','voice':'vi-VN-HoaiMyNeural','key_header':'Ocp-Apim-Subscription-Key','key_prefix':''},KINDS[3]:{'endpoint':'https://your-provider.example/tts','model':'','voice':'','key_header':'Authorization','key_prefix':'Bearer '}}
+KINDS=['OpenAI / tương thích','ElevenLabs','Azure Speech','HTTP JSON tùy chỉnh','HeyGen Turbo Free']
+DEFAULTS={KINDS[0]:{'endpoint':'https://api.openai.com/v1/audio/speech','model':'gpt-4o-mini-tts','voice':'coral','key_header':'Authorization','key_prefix':'Bearer '},KINDS[1]:{'endpoint':'https://api.elevenlabs.io/v1/text-to-speech/{voice}','model':'eleven_multilingual_v2','voice':'','key_header':'xi-api-key','key_prefix':''},KINDS[2]:{'endpoint':'https://southeastasia.tts.speech.microsoft.com/cognitiveservices/v1','model':'','voice':'vi-VN-HoaiMyNeural','key_header':'Ocp-Apim-Subscription-Key','key_prefix':''},KINDS[3]:{'endpoint':'https://your-provider.example/tts','model':'','voice':'','key_header':'Authorization','key_prefix':'Bearer '},KINDS[4]:{'endpoint':'https://api.heygen.com/v3/models/audio/tts','model':'heygen-voice-1-turbo-free','voice':'','key_header':'X-Api-Key','key_prefix':''}}
+HEYGEN_VOICES_URL='https://api.heygen.com/v3/models/audio/voices?type=public'
 BODY_DEFAULT={'text':'{text}','voice':'{voice}','model':'{model}'}
 
 
@@ -69,10 +70,18 @@ def request_audio(profile,key,text,session=None,cancel=None):
         headers.update({'Content-Type':'application/ssml+xml','X-Microsoft-OutputFormat':'audio-24khz-96kbitrate-mono-mp3','User-Agent':'ThreadsStudioPro'})
         locale='-'.join(voice.split('-')[:2]) or 'vi-VN'
         options['data']=(f'<speak version="1.0" xml:lang={quoteattr(locale)}><voice name={quoteattr(voice)}><prosody rate="{round((float(profile.get("speed",1))-1)*100):+}%">{escape(text)}</prosody></voice></speak>').encode('utf8')
+    elif kind==KINDS[4]:options['json']={'text':text,'voice_id':voice,'model':model or 'heygen-voice-1-turbo-free'}
     else:options['json']=replace_fields(profile.get('body',BODY_DEFAULT),{'text':text,'voice':voice,'model':model,'speed':profile.get('speed',1)})
     try:r=s.post(endpoint,**options)
     except requests.RequestException:raise RuntimeError('Kết nối TTS API bị gián đoạn. Không tự gửi lại yêu cầu có thể tính phí; hãy kiểm tra rồi Thử lại.') from None
     if r.status_code!=200:raise RuntimeError(f'TTS API trả HTTP {r.status_code}. Kiểm tra endpoint, key, quyền truy cập và hạn mức.')
+    if kind==KINDS[4]:  # HeyGen answers JSON with a ready audio URL, not audio bytes
+        try:url=validate_endpoint(str(r.json()['data']['audio_url']))
+        except Exception:raise RuntimeError('HeyGen không trả URL âm thanh trong phản hồi.') from None
+        try:audio=s.get(url,timeout=(15,120),allow_redirects=False)
+        except requests.RequestException:raise RuntimeError('Chưa tải được URL âm thanh HeyGen trả về.') from None
+        if audio.status_code!=200:raise RuntimeError('URL âm thanh HeyGen chưa sẵn sàng hoặc đã hết hạn.')
+        return audio.content
     response=profile.get('response','audio') if kind==KINDS[3] else 'audio'
     if response=='audio':return r.content
     try:
@@ -88,6 +97,19 @@ def request_audio(profile,key,text,session=None,cancel=None):
     except requests.RequestException:raise RuntimeError('Chưa tải được URL âm thanh trả về. Không tự tạo lại giọng để tránh tính phí lần nữa.') from None
     if audio.status_code!=200:raise RuntimeError('URL âm thanh chưa sẵn sàng hoặc đã hết hạn. API bất đồng bộ cần trả URL đã sẵn sàng.')
     return audio.content
+
+
+def heygen_voices(key,session=None):
+    """Public HeyGen voices for the picker: [{voice_id, name, language, gender}]."""
+    s=session or requests.Session()
+    try:r=s.get(HEYGEN_VOICES_URL,headers={'X-Api-Key':key},timeout=(15,60))
+    except requests.RequestException:raise RuntimeError('Không kết nối được HeyGen để lấy danh sách giọng.') from None
+    if r.status_code!=200:raise RuntimeError(f'HeyGen trả HTTP {r.status_code} khi lấy danh sách giọng. Kiểm tra API key.')
+    out=[]
+    for v in r.json().get('data',[]):
+        if v.get('voice_id') and v.get('status','ACTIVE')=='ACTIVE':
+            out.append({'voice_id':v['voice_id'],'name':v.get('name',''),'language':v.get('language',''),'gender':v.get('gender','')})
+    return out
 
 
 def synthesize_api(text,profile,audio,log=print,cancel=None,store=None,session=None):

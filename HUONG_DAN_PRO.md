@@ -1,5 +1,11 @@
 # Threads Studio Pro
 
+## Bản 2.7 — HeyGen Turbo Free: điền sẵn tất cả, chỉ nhập key + chọn giọng
+
+- Ở tab cấu hình API giọng đọc, chọn loại **HeyGen Turbo Free**: endpoint, model `heygen-voice-1-turbo-free` và header `X-Api-Key` đã điền sẵn. Bro chỉ cần **dán API key** rồi bấm **Tải list giọng HeyGen** — danh sách giọng public hiện thành list để chọn, chọn xong Voice ID tự điền. Lưu cấu hình là dùng như mọi giọng API khác (chọn ở Tạo hàng loạt / Hàng đợi).
+- Model free của HeyGen **hết hạn sau 30/11/2026**; sau đó muốn chạy tiếp thì sửa Model thành `heygen-voice-1-turbo` (trả phí $4/1 triệu ký tự, cần nạp số dư). Danh sách giọng public hiện có 10 giọng, chưa có giọng gốc Việt — giọng quốc tế đọc tiếng Việt sẽ hơi lai, đổi lại chất giọng và biểu cảm tốt.
+- Lưu ý: đừng sửa endpoint/header của cấu hình HeyGen — app ràng key theo đúng đích đã lưu, đổi là phải nhập lại key.
+
 ## Bản 2.6 — Sửa 'bt' theo ngữ nghĩa + lấy video thật qua og:video
 
 - **Từ viết tắt đa nghĩa xét theo câu**: quy tắc đoán `bt` được viết lại theo ngữ cảnh — có chủ ngữ phía trước hoặc danh từ phía sau thì là **biết** ("T bt con tôm…" → "tao biết con tôm…"), ngữ cảnh "như/vẫn/rất… bt", "bt lắm/quá/thôi" thì là **bình thường**. Đây là tầng từ điển nội bộ; bật **AI tự sửa lời đọc** ở tab tạo video (ô mới, khỏi phải vào màn Duyệt) thì AI xét toàn câu cho mọi từ đa nghĩa, và hàng đợi sẽ ghi log rõ nếu đã bật AI mà chưa cấu hình.

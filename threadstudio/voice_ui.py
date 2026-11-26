@@ -6,7 +6,8 @@ from tkinter import messagebox
 
 import customtkinter as ctk
 
-from .voice_api import KINDS,DEFAULTS,BODY_DEFAULT,public_profile,save_profile,synthesize_api
+from .voice_api import KINDS,DEFAULTS,BODY_DEFAULT,public_profile,save_profile,synthesize_api,heygen_voices
+from .secrets import unprotect
 from .render import ROOT
 
 
@@ -23,6 +24,11 @@ class VoicePanel:
             ctk.CTkLabel(row,text=label,width=240,anchor='w').pack(side='left');e=ctk.CTkEntry(row);e.pack(side='left',fill='x',expand=True);e.insert(0,default);self.fields[key]=e
         row=ctk.CTkFrame(form,fg_color='transparent');row.pack(fill='x',padx=12,pady=4)
         ctk.CTkLabel(row,text='API key (để trống để giữ key đã lưu)',width=240,anchor='w').pack(side='left');self.key=ctk.CTkEntry(row,show='•');self.key.pack(side='left',fill='x',expand=True)
+        row=ctk.CTkFrame(form,fg_color='transparent');row.pack(fill='x',padx=12,pady=4)
+        ctk.CTkLabel(row,text='Giọng HeyGen (chọn từ list)',width=240,anchor='w').pack(side='left')
+        self.heygen_menu=ctk.CTkOptionMenu(row,values=['— bấm Tải list giọng trước —'],command=self.pick_heygen);self.heygen_menu.pack(side='left',fill='x',expand=True)
+        app.button(row,'Tải list giọng HeyGen',self.load_heygen,width=190)
+        self.heygen_map={}
         app.heading(form,'HTTP JSON tùy chỉnh','Chỉ áp dụng cho HTTP JSON. Body dùng {text}, {voice}, {model}, {speed}. Chọn audio trực tiếp, base64 hoặc URL đã sẵn sàng; đường dẫn JSON ví dụ data.audio_url. Không nhập key vào body hoặc URL.')
         self.body=ctk.CTkTextbox(form,height=110,font=('Consolas',12));self.body.pack(fill='x',padx=12,pady=5);self.body.insert('1.0',json.dumps(BODY_DEFAULT,indent=2))
         row=ctk.CTkFrame(form,fg_color='transparent');row.pack(fill='x',padx=12,pady=4)
@@ -55,6 +61,30 @@ class VoicePanel:
         p=self.profiles[self.pid];self.kind.set(p['kind'])
         for key,entry in self.fields.items():entry.delete(0,'end');entry.insert(0,str(p.get(key,'')))
         self.body.delete('1.0','end');self.body.insert('1.0',json.dumps(p.get('body',BODY_DEFAULT),ensure_ascii=False,indent=2));self.response.set(p.get('response','audio'));self.response_path.delete(0,'end');self.response_path.insert(0,p.get('response_path','audio'))
+
+    def pick_heygen(self,label):
+        vid=self.heygen_map.get(label)
+        if vid:self.fields['voice'].delete(0,'end');self.fields['voice'].insert(0,vid)
+
+    def load_heygen(self):
+        if self.kind.get()!=KINDS[4]:messagebox.showinfo('HeyGen','Chọn loại API "HeyGen Turbo Free" trước đã. Mọi thứ khác (endpoint, model, header) đã điền sẵn — bro chỉ cần key + chọn giọng.',parent=self.app);return
+        key=self.key.get().strip()
+        if not key and self.pid:
+            stored=self.store.get_setting('voice_apis',{}).get(self.pid,{})
+            if stored.get('secret'):key=unprotect(stored['secret'])
+        if not key:messagebox.showinfo('HeyGen','Dán API key HeyGen vào ô API key trước rồi bấm Tải list giọng.',parent=self.app);return
+        def task():
+            try:
+                voices=heygen_voices(key)
+                def apply():
+                    self.heygen_map={f"{v['name']} · {v['language']} · {v['voice_id'][:8]}":v['voice_id'] for v in voices}
+                    labels=list(self.heygen_map) or ['— không có giọng public —']
+                    self.heygen_menu.configure(values=labels);self.heygen_menu.set(labels[0])
+                    if labels and self.heygen_map:self.pick_heygen(labels[0])
+                    self.app.notify(f'Đã tải {len(voices)} giọng HeyGen. Chọn giọng trong list, rồi Lưu cấu hình.')
+                self.heygen_menu.after(0,apply)
+            except Exception as e:self.heygen_menu.after(0,lambda:messagebox.showerror('HeyGen',str(e),parent=self.app))
+        self.app.background(task)
 
     def remove(self):
         if not self.pid:return
