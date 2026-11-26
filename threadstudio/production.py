@@ -81,6 +81,13 @@ class ProductionQueue:
                 else:data=json.loads(Path(job['source']).read_text(encoding='utf8'))
                 self.store.update_job(jid,data=json.dumps(data,ensure_ascii=False))
             if event.is_set():raise Cancelled('Đã hủy tác vụ.')
+            if self.store.get_setting('text_ai_auto') and not data.get('reviewed'):
+                try:  # AI proofread is best-effort: any failure renders with the local dictionary instead
+                    from .text_ai import correct_posts, public_profile
+                    pid=self.store.get_setting('text_ai_default')
+                    profile=self.store.get_setting('text_apis',{}).get(pid or '')
+                    if profile:correct_posts(data,public_profile(profile),self.store,log)
+                except Exception as e:log('AI sửa lời đọc bị bỏ qua: '+str(e))
             self.store.update_job(jid,status='rendering',progress=0)
             output=self.renderer(data,job['output'],**options,log=log,progress=lambda p:self.store.update_job(jid,progress=float(p)),cancel=event)
             title=job['title']

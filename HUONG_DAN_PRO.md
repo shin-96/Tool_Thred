@@ -1,5 +1,19 @@
 # Threads Studio Pro
 
+## Bản 2.4 — AI sửa chính tả & viết tắt (API free)
+
+Trong **Duyệt comment & sửa lời đọc** có thêm hàng **AI**: chọn cấu hình rồi bấm **AI sửa lời đọc**. AI nhận toàn bộ đoạn chưa sửa tay trong một lần gọi, sửa lỗi chính tả/thêm dấu và mở rộng từ viết tắt theo ngữ cảnh (ví dụ `hn` là "hôm nay" hay "Hà Nội" tùy câu) — thay cho việc ngồi sửa từng đoạn và thêm từng từ vào từ điển. Từ viết tắt mới AI dùng mà từ điển riêng chưa có sẽ **tự được học vào từ điển riêng**, lần sau từ điển nội bộ xử lý được ngay cả khi không gọi AI. Lời đọc đã sửa tay, đoạn để im lặng và lựa chọn Đọc theo chữ gốc không bị AI đụng vào. AI lỗi/hết hạn mức thì app báo rõ và giữ nguyên nội dung — không chặn việc dựng video.
+
+Bấm **Cấu hình AI** để thêm nhà cung cấp (một adapter OpenAI-compatible dùng chung):
+
+- **Pollinations** — free, **không cần API key**, thử ngay được; giới hạn khoảng 100 lượt/ngày theo IP.
+- **Groq** — free, lấy key tại console.groq.com (model `llama-3.3-70b-versatile`), nhanh và hạn mức cao.
+- **Google Gemini** — free, lấy key tại aistudio.google.com (model `gemini-2.5-flash-lite`).
+- **OpenRouter** — free, lấy key tại openrouter.ai, dùng model có đuôi `:free`.
+- **Tùy chỉnh** — bất kỳ endpoint OpenAI-compatible nào khác (kể cả model chạy local).
+
+API key được mã hóa DPAPI trên máy như cấu hình giọng đọc, không nằm trong job hay file xuất. Trong cửa sổ cấu hình còn có ô **Tự áp dụng AI cho job chưa duyệt**: bật lên thì hàng đợi/chế độ tự động tự chạy AI sửa lời đọc trước khi render (job đã duyệt tay thì giữ nguyên; AI lỗi thì dùng từ điển cũ và ghi log, video vẫn dựng bình thường).
+
 ## Bản 2.3 — Thêm / cập nhật từ viết tắt ngay khi duyệt
 
 Ngay dưới thanh công cụ trong **Duyệt comment & sửa lời đọc**, nhập **Từ viết tắt** và **Nghĩa / cách đọc**, rồi bấm **Lưu / cập nhật từ** hoặc Enter. Ví dụ `đt` → `điện thoại`. Dữ liệu được lưu ngay trong từ điển riêng, dùng chung cho các bài mới và được nhớ sau khi đóng / mở ứng dụng. Nhập lại cùng từ để cập nhật nghĩa; không phân biệt chữ hoa / thường và chỉ thay đúng từ, không thay một phần trong từ dài hơn.

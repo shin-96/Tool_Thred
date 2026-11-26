@@ -32,6 +32,15 @@ class CommentReview(ctk.CTkToplevel):
         app.button(bar,'Từ điển riêng',self.edit_dictionary,width=125)
         app.button(bar,'Khôi phục nháp',self.restore,width=125)
         self.counter=ctk.CTkLabel(bar,text='');self.counter.pack(side='right',padx=8)
+        ai_bar=ctk.CTkFrame(self,fg_color='transparent');ai_bar.pack(fill='x',padx=10)
+        self.ai_labels={}
+        self.ai_menu=ctk.CTkOptionMenu(ai_bar,values=['Chưa cấu hình AI'],width=230,command=self._ai_chosen)
+        self.ai_menu.pack(side='left',padx=(0,6),pady=4)
+        app.button(ai_bar,'AI sửa lời đọc',self.ai_correct,width=135)
+        app.button(ai_bar,'Cấu hình AI',self.edit_ai_config,width=115)
+        self.ai_status=ctk.CTkLabel(ai_bar,text='AI sửa chính tả + mở rộng viết tắt theo ngữ cảnh, tự học từ mới vào từ điển riêng. Lời đọc sửa tay không bị đụng.',anchor='w',text_color='#9eb8ac')
+        self.ai_status.pack(side='left',padx=8)
+        self.refresh_ai_menu()
         vocabulary=ctk.CTkFrame(self);vocabulary.pack(fill='x',padx=10,pady=(6,0))
         vocabulary.grid_columnconfigure(0,weight=1);vocabulary.grid_columnconfigure(1,weight=2)
         ctk.CTkLabel(vocabulary,text='Từ viết tắt',anchor='w').grid(row=0,column=0,sticky='ew',padx=10,pady=(6,0))
@@ -191,6 +200,105 @@ class CommentReview(ctk.CTkToplevel):
                 self.vocab_status.configure(text=f'Đã lưu {len(rules)} từ riêng và cập nhật {count} lời đọc tự động.',text_color='#94c7b0');win.destroy()
             except ValueError as e:messagebox.showerror('Từ điển',str(e),parent=win)
         ctk.CTkButton(win,text='Lưu từ điển',command=save).pack(pady=12)
+
+    # ---------- AI proofreading ----------
+    def refresh_ai_menu(self):
+        from .text_ai import public_profile
+        profiles=self.app.store.get_setting('text_apis',{})
+        self.ai_labels={'AI · '+p['name']:pid for pid,p in profiles.items()}
+        values=list(self.ai_labels) or ['Chưa cấu hình AI']
+        self.ai_menu.configure(values=values)
+        default=self.app.store.get_setting('text_ai_default')
+        label=next((l for l,pid in self.ai_labels.items() if pid==default),values[0])
+        self.ai_menu.set(label)
+
+    def _ai_chosen(self,label):
+        pid=self.ai_labels.get(label)
+        if pid:self.app.store.setting('text_ai_default',pid)
+
+    def selected_ai_profile(self):
+        pid=self.ai_labels.get(self.ai_menu.get())
+        profile=self.app.store.get_setting('text_apis',{}).get(pid) if pid else None
+        if not profile:raise ValueError('Chưa có cấu hình AI. Bấm "Cấu hình AI" — Pollinations free không cần key, hoặc dán key Groq/Gemini free.')
+        from .text_ai import public_profile
+        return public_profile(profile)
+
+    def ai_correct(self):
+        try:profile=self.selected_ai_profile()
+        except Exception as e:self.ai_status.configure(text=str(e),text_color='#e8b481');return
+        self.capture()
+        targets=[i for i,(p,row) in enumerate(zip(self.posts,self.rows)) if row['automatic'] and p['text'].strip()]
+        if not targets:self.ai_status.configure(text='Không có lời đọc tự động nào để AI sửa (các đoạn còn lại đã sửa tay hoặc để im lặng).',text_color='#e8b481');return
+        self.ai_status.configure(text=f'Đang gửi {len(targets)} đoạn cho AI sửa…',text_color='#9eb8ac')
+        def task():
+            try:
+                from .text_ai import correct_texts
+                items,words=correct_texts([self.posts[i]['text'] for i in targets],profile,self.app.store,self.dictionary)
+                self.after(0,lambda:self._ai_apply(targets,items,words))
+            except Exception as e:
+                self.after(0,lambda:self.ai_status.configure(text=str(e),text_color='#e8b481'))
+        threading.Thread(target=task,daemon=True).start()
+
+    def _ai_apply(self,targets,items,words):
+        count=0
+        for i,fixed in zip(targets,items):
+            row=self.rows[i]
+            if fixed!=row['spoken'].get('1.0','end-1c').strip():count+=1
+            row['spoken'].delete('1.0','end');row['spoken'].insert('1.0',fixed)
+            row['baseline']=fixed;row['automatic']=True
+            self.posts[i]['spoken']=fixed;self.posts[i]['speech_mode']='auto'
+        note=''
+        if words:
+            rules=dict(self.app.store.get_setting('speech_replacements',{}))
+            new={k:v for k,v in words.items() if k not in rules}
+            if new:
+                rules.update(new);self.app.store.setting('speech_replacements',rules);self.dictionary=rules
+                for p,row in zip(self.posts,self.rows):
+                    hints=abbreviation_hints(p['text'],rules)
+                    row['hint'].configure(text=' • '.join(hints) or 'Không phát hiện từ viết tắt trong từ điển.',text_color='#e1c680' if hints else '#9eb8ac')
+                note=f' Học thêm {len(new)} từ viết tắt mới: '+', '.join(f'{k} → {v}' for k,v in sorted(new.items()))+'.'
+        self.ai_status.configure(text=f'AI đã sửa {count}/{len(targets)} đoạn lời đọc.{note}',text_color='#94c7b0')
+        self.app.store.setting(self.draft_key,self.draft())
+
+    def edit_ai_config(self):
+        from .text_ai import PRESETS, save_profile
+        profiles=self.app.store.get_setting('text_apis',{})
+        current=profiles.get(self.ai_labels.get(self.ai_menu.get(),''),{})
+        win=ctk.CTkToplevel(self);win.title('Cấu hình AI sửa lời đọc');win.geometry('640x520');win.transient(self)
+        ctk.CTkLabel(win,text='Chọn nhà cung cấp free, dán API key (lưu mã hóa trên máy, không gửi đi nơi khác).\nPollinations free không cần key — thử ngay được (giới hạn khoảng 100 lượt/ngày theo IP). Groq/Gemini/OpenRouter free cần key lấy miễn phí trên trang của họ, hạn mức cao hơn nhiều.',wraplength=600,justify='left').pack(padx=12,pady=10)
+        form=ctk.CTkFrame(win,fg_color='transparent');form.pack(fill='x',padx=12)
+        form.grid_columnconfigure(1,weight=1)
+        def field(row,label,value='',show=None):
+            ctk.CTkLabel(form,text=label,anchor='w').grid(row=row,column=0,sticky='w',pady=4)
+            e=ctk.CTkEntry(form,show=show) if show else ctk.CTkEntry(form)
+            e.grid(row=row,column=1,sticky='ew',pady=4);e.insert(0,value);return e
+        preset=ctk.CTkOptionMenu(form,values=list(PRESETS),width=260)
+        preset.grid(row=0,column=1,sticky='w',pady=4);preset.set(current.get('preset','Pollinations (free, không cần key)'))
+        ctk.CTkLabel(form,text='Nhà cung cấp',anchor='w').grid(row=0,column=0,sticky='w',pady=4)
+        name=field(1,'Tên cấu hình',current.get('name',''))
+        endpoint=field(2,'Endpoint',current.get('endpoint',''))
+        model=field(3,'Model',current.get('model',''))
+        key=field(4,'API key (để trống = giữ key cũ)', '',show='•')
+        def apply_preset(label):
+            url,model_name,_=PRESETS[label]
+            for entry,value in ((endpoint,url),(model,model_name)):
+                entry.delete(0,'end');entry.insert(0,value)
+            if not name.get().strip():name.insert(0,label)
+        preset.configure(command=apply_preset)
+        if not current:apply_preset(preset.get())
+        auto=ctk.CTkCheckBox(win,text='Tự áp dụng AI cho job chưa duyệt trong hàng đợi / chế độ tự động (lỗi AI thì dùng từ điển cũ, không chặn render)')
+        auto.pack(padx=12,pady=10,anchor='w')
+        if self.app.store.get_setting('text_ai_auto'):auto.select()
+        status=ctk.CTkLabel(win,text='',wraplength=600);status.pack(padx=12)
+        def save():
+            try:
+                profile=dict(name=name.get().strip(),preset=preset.get(),endpoint=endpoint.get().strip(),model=model.get().strip())
+                pid=save_profile(self.app.store,profile,key.get().strip(),current.get('id'))
+                self.app.store.setting('text_ai_default',pid)
+                self.app.store.setting('text_ai_auto',bool(auto.get()))
+                self.refresh_ai_menu();win.destroy()
+            except Exception as e:status.configure(text=str(e),text_color='#e8b481')
+        ctk.CTkButton(win,text='Lưu cấu hình AI',command=save).pack(pady=12)
 
     def listen(self,i):
         text=self.rows[i]['spoken'].get('1.0','end-1c').strip()
