@@ -44,7 +44,7 @@ def table(parent,columns):
 class Workspace(ctk.CTk):
     def __init__(self):
         super().__init__();ctk.set_appearance_mode('dark');ctk.set_default_color_theme('green')
-        self.title('Threads Studio Pro 2.9 | Xưởng video & biên tập comment')
+        self.title('Threads Studio Pro 2.10 | Xưởng video & biên tập comment')
         self.geometry(f'{min(1420,self.winfo_screenwidth()-40)}x{min(920,self.winfo_screenheight()-70)}+10+10');self.minsize(1040,620)
         self.store=Store();self.events=queue.Queue();self.queue=ProductionQueue(self.store,self.store.get_setting('workers',2));self.browser=BrowserPublisher(self.store,lambda m:self.events.put(('message',m)));self.autopilot=AutoPilot(self.store,self.queue,self.get_api,lambda m:self.events.put(('message',m)))
         self.selected_videos=set();self.closing=False;self.api_busy=False;self.creator_info=None;self.creator_account=None;self.api_lock=threading.Lock();self.signatures={};self.voice_choices=VOICES;self.last_refresh=0

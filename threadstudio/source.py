@@ -25,7 +25,8 @@ EXTRACT = r"""() => {
   const lines=Array.from(el.querySelectorAll('[dir="auto"]')).filter(x=> !x.querySelector('[dir="auto"]')).map(x=>x.innerText.trim()).filter(Boolean);
   const user=(href.match(/\/@([^/]+)/)||[])[1];
   const buttons=Array.from(el.querySelectorAll('button,[role="button"]')).map(x=>(x.getAttribute('aria-label')||x.querySelector('[aria-label]')?.getAttribute('aria-label')||x.querySelector('svg title')?.textContent||'')+' '+x.innerText);
-  const text=lines.join('\n').split('\n').map(x=>x.trim()).filter(x=> x!==user && !/^(Thread|[\d.,KMB]+ views|\d+[smhdwy]|[\d.,]+[KMB]?|Translate|Author|· Author|AI content|Edited|Replying to.*|Reply to.*)$/.test(x) && x.length>1).join('\n');
+  const dateTxt=(a.innerText||'').trim();
+  const text=lines.join('\n').split('\n').map(x=>x.trim()).filter(x=> x!==user && x!==dateTxt && !/^(Thread|[\d.,KMB]+ views|\d+[smhdwy]|[\d.,]+[KMB]?|\d{1,2}\/\d{1,2}\/\d{2,4}|Translate|Author|· Author|AI content|Edited|Replying to.*|Reply to.*)$/.test(x) && x.length>1).join('\n');
   const img=el.querySelector('img');
   let media=null;
   const vid=el.querySelector('video');
