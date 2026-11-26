@@ -44,7 +44,7 @@ def table(parent,columns):
 class Workspace(ctk.CTk):
     def __init__(self):
         super().__init__();ctk.set_appearance_mode('dark');ctk.set_default_color_theme('green')
-        self.title('Threads Studio Pro 2.10 | Xưởng video & biên tập comment')
+        self.title('Threads Studio Pro 2.11 | Xưởng video & biên tập comment')
         self.geometry(f'{min(1420,self.winfo_screenwidth()-40)}x{min(920,self.winfo_screenheight()-70)}+10+10');self.minsize(1040,620)
         self.store=Store();self.events=queue.Queue();self.queue=ProductionQueue(self.store,self.store.get_setting('workers',2));self.browser=BrowserPublisher(self.store,lambda m:self.events.put(('message',m)));self.autopilot=AutoPilot(self.store,self.queue,self.get_api,lambda m:self.events.put(('message',m)))
         self.selected_videos=set();self.closing=False;self.api_busy=False;self.creator_info=None;self.creator_account=None;self.api_lock=threading.Lock();self.signatures={};self.voice_choices=VOICES;self.last_refresh=0
@@ -237,7 +237,8 @@ class Workspace(ctk.CTk):
                 if 'by_text' not in cur:cur=packs[url]={'by_text':dict(cur),'by_index':{}}
                 cur['by_text'].update(slot['by_text']);cur['by_index'].update({str(k):v for k,v in slot['by_index'].items()});total+=len(slot['by_text'])+len(slot['by_index'])
             self.store.setting('spoken_packs',packs)
-            self.info.configure(text=f'Đã nhập lời đọc có sẵn: {len(parsed)} bài, {total} đoạn. Thêm các link đó vào hàng đợi là app tự đọc theo lời đọc trong file.')
+            all_posts=len(packs);all_segs=sum(len(s.get('by_text',{}))+len(s.get('by_index',{})) for s in packs.values())
+            self.info.configure(text=f'Đã nhập thêm {len(parsed)} bài, {total} đoạn. Tổng lời đọc đang lưu: {all_posts} bài, {all_segs} đoạn — nhập thêm file khác là chồng tiếp lên, trùng bài thì file mới nhất thắng.')
         except Exception as e:messagebox.showerror('Không nhập được file lời đọc',str(e))
 
     def import_projects(self):
