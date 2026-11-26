@@ -73,6 +73,36 @@ def metadata_post(html, url):
     return post
 
 
+def embed_video(url, session=None):
+    """The public /embed page embeds the post's real mp4 URL in plain HTML —
+    no login, no player needed. This is the most reliable route when the
+    in-page player only exposes a blob source and the post page itself has
+    no og:video (verified on real posts: h264 + AAC, full clip)."""
+    try:
+        r = (session or requests).get(url.rstrip('/') + '/embed', headers={'User-Agent': 'Mozilla/5.0'}, timeout=18)
+        if not r.ok:
+            return None
+        m = re.search(r'https:[^"\'\\ ]+?\.mp4[^"\'\\ ]*', r.text)
+        if not m:
+            return None
+        from html import unescape
+        return {'type': 'video', 'url': unescape(m.group(0))}
+    except requests.RequestException:
+        return None
+
+
+def og_video(html, url):
+    """The public page's og:video points straight at the post's mp4 file even
+    when og:description is missing (logged-out view) — a reliable route to the
+    real video when the in-page player only exposes a blob/poster."""
+    soup = BeautifulSoup(html, 'html.parser')
+    tag = soup.select_one('meta[property="og:video"], meta[property="og:video:url"], meta[property="og:video:secure_url"]')
+    video = tag.get('content', '').strip() if tag else ''
+    if not video.startswith('https://'):
+        return None
+    return {'type': 'video', 'url': video}
+
+
 def attach_media(data, log=print):
     """Download post/comment media (image/video) to a local cache and record the file
     path on each post. Posts whose media cannot be downloaded keep no media and render
@@ -213,11 +243,12 @@ def resolve_primary_video(primary, probe, captured):
 def fetch_thread(url, log=print, limit=30, cancel=None):
     url = validate_url(url)
     limit=max(0,min(200,int(limit)))
-    fallback=None
+    fallback=None; ogv=None
     try:
         r=requests.get(url,headers={'User-Agent':'Mozilla/5.0'},timeout=18)
-        if r.ok:fallback=metadata_post(r.text,url)
+        if r.ok:fallback=metadata_post(r.text,url);ogv=og_video(r.text,url)
     except requests.RequestException:pass
+    if not ogv:ogv=embed_video(url)
     if cancel and cancel.is_set():raise Cancelled('Đã hủy lấy nội dung.')
     log('Đang mở Threads và lấy bài viết, bình luận công khai…')
     with sync_playwright() as p:
@@ -310,6 +341,9 @@ def fetch_thread(url, log=print, limit=30, cancel=None):
                     ep.close()
                 except Exception:
                     pass
+            if primary and ogv and (primary.get('media') or {}).get('type') != 'video':
+                primary['media'] = ogv
+                log('Đã lấy được file video thật từ trang công khai (og:video / trang nhúng).')
             if primary and primary.get('has_video') and not primary.get('media') and probe_info and probe_info.get('poster'):
                 primary['media'] = {'type': 'image', 'url': probe_info['poster']}
             if primary:
@@ -328,6 +362,7 @@ def fetch_thread(url, log=print, limit=30, cancel=None):
         except Exception:
             if not fallback:raise RuntimeError('Chưa lấy được nội dung bài này. Threads có thể đang bắt đăng nhập trong trình duyệt của app — bấm nút "Đăng nhập Threads" ở tab Tạo hàng loạt, đăng nhập một lần trong cửa sổ trình duyệt hiện ra, rồi thử lại.')
             log('Đã lấy bài gốc từ nội dung công khai dự phòng; chưa tải được bình luận. Có thể thử lại sau.')
+            if ogv and (fallback.get('media') or {}).get('type')!='video':fallback['media']=ogv
             data={'url':url,'posts':[fallback],'notice':'Nội dung công khai dự phòng; chưa tải được bình luận.'}
             attach_media(data, log)
             return data

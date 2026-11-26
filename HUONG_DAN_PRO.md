@@ -1,5 +1,10 @@
 # Threads Studio Pro
 
+## Bản 2.6 — Sửa 'bt' theo ngữ nghĩa + lấy video thật qua og:video
+
+- **Từ viết tắt đa nghĩa xét theo câu**: quy tắc đoán `bt` được viết lại theo ngữ cảnh — có chủ ngữ phía trước hoặc danh từ phía sau thì là **biết** ("T bt con tôm…" → "tao biết con tôm…"), ngữ cảnh "như/vẫn/rất… bt", "bt lắm/quá/thôi" thì là **bình thường**. Đây là tầng từ điển nội bộ; bật **AI tự sửa lời đọc** ở tab tạo video (ô mới, khỏi phải vào màn Duyệt) thì AI xét toàn câu cho mọi từ đa nghĩa, và hàng đợi sẽ ghi log rõ nếu đã bật AI mà chưa cấu hình.
+- **Video đính kèm đứng yên**: nguyên nhân là khâu lấy bài chỉ bắt được *ảnh bìa* của video (trình phát Threads phát qua blob, trang bài không có sẵn file). Bản này thêm hai đường lấy file mp4 thật từ trang công khai: thẻ `og:video` và — đáng tin hơn — **trang nhúng `/embed` của bài** — HTML của nó chứa thẳng link mp4 (đã kiểm chứng với bài "con tôm" của @xx8gocthiphi: lấy được clip thật 13,4 giây, h264 + tiếng AAC). Nếu vẫn chỉ lấy được ảnh bìa, log của job sẽ ghi rõ "chỉ lấy được ảnh bìa — phần đó sẽ đứng yên" để biết đường thử lại thay vì xuất xong mới phát hiện.
+
 ## Bản 2.5 — Video đính kèm: giữ tiếng gốc + chạy hết clip
 
 Trước đây video đính kèm chỉ có hình: tiếng gốc bị bỏ và clip bị cắt/lặp theo độ dài giọng đọc. Nay ô **Giữ tiếng gốc của video đính kèm (âm lượng vừa phải, chạy hết clip)** ở tab tạo video (mặc định bật, lưu được vào preset) điều khiển hai việc:

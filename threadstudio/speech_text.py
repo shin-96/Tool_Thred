@@ -109,8 +109,25 @@ def _number_rules(text):
     return text
 
 
-_BT_KNOW_PREV = {'có', 'ai', 'sao', 'chả', 'chẳng', 'đâu', 'làm'}
-_BT_KNOW_NEXT = {'không', 'chưa', 'gì', 'đâu', 'ai', 'là', 'nói', 'làm', 'được', 'thế', 'bao', 'mấy'}
+# 'bt' is the classic ambiguous abbreviation: biết (know) vs bình thường
+# (normal). The neighbours decide, in this order: an explicit "normal"
+# context wins first, then a subject/question context means "know", then a
+# following noun phrase means "know" ('bt con tôm...' = biết con tôm...).
+_BT_NORMAL_PREV = {'như', 'rất', 'khá', 'hơi', 'vẫn', 'trông', 'nhìn', 'nghe', 'thấy', 'sống', 'sinh', 'mặc'}
+_BT_NORMAL_NEXT = {'thôi', 'lắm', 'quá', 'như', 'vậy', 'nè'}
+_BT_KNOW_PREV = {'có', 'ai', 'sao', 'chả', 'chẳng', 'đâu', 'làm', 'không', 'chưa', 'muốn', 'cần', 'phải', 'để', 'cho', 'hỏi',
+                 't', 'tao', 'mình', 'mik', 'bạn', 'nó', 'hắn', 'cô', 'ấy', 'anh', 'chị', 'em', 'm', 'mày'}
+_BT_KNOW_NEXT = {'không', 'chưa', 'gì', 'đâu', 'ai', 'là', 'nói', 'làm', 'được', 'thế', 'bao', 'mấy',
+                 'con', 'cái', 'chiếc', 'người', 'nhà', 'chuyện', 'tin', 'số', 'tên', 'đây', 'đó', 'này', 'kia', 'khi', 'cách', 'vì'}
+
+
+def _bt_meaning(text, m):
+    prev = _neighbor(text, m, False); nxt = _neighbor(text, m, True)
+    if prev in _BT_NORMAL_PREV or nxt in _BT_NORMAL_NEXT:
+        return 'bình thường'
+    if prev in _BT_KNOW_PREV or nxt in _BT_KNOW_NEXT:
+        return 'biết'
+    return 'bình thường'
 
 
 def _neighbor(text, m, after):
@@ -146,10 +163,8 @@ def expand_speech(text, replacements=None):
         if (m.start() and text[m.start() - 1].isdigit()) or (m.end() < len(text) and text[m.end()].isdigit()):
             return m.group(0)
         low = m.group(0).lower()
-        if low == 'bt':  # bt = biết or bình thường, decided by the neighbouring word
-            if _neighbor(text, m, False) in _BT_KNOW_PREV or _neighbor(text, m, True) in _BT_KNOW_NEXT:
-                return 'biết'
-            return 'bình thường'
+        if low == 'bt':
+            return _bt_meaning(text, m)
         return ABBR.get(low, m.group(0))
 
     text = re.sub(r'[A-Za-zÀ-ỹĐđ]+', repl, text)

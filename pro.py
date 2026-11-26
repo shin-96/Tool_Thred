@@ -116,6 +116,8 @@ class Workspace(ctk.CTk):
         self.censor_beep=ctk.CTkCheckBox(right,text='Bíp che chửi bậy trong giọng đọc');self.censor_beep.select();self.censor_beep.pack(anchor='w',padx=12,pady=5)
         self.sfx_pop=ctk.CTkCheckBox(right,text="Tiếng 'pop' khi hiện thẻ mới");self.sfx_pop.select();self.sfx_pop.pack(anchor='w',padx=12,pady=5)
         self.media_audio=ctk.CTkCheckBox(right,text='Giữ tiếng gốc của video đính kèm (âm lượng vừa phải, chạy hết clip)');self.media_audio.select();self.media_audio.pack(anchor='w',padx=12,pady=5)
+        self.text_ai_auto=ctk.CTkCheckBox(right,text='AI tự sửa lời đọc: chính tả + viết tắt theo ngữ nghĩa câu (cấu hình AI trong màn Duyệt comment)',command=lambda:self.store.setting('text_ai_auto',bool(self.text_ai_auto.get())));self.text_ai_auto.pack(anchor='w',padx=12,pady=5)
+        if self.store.get_setting('text_ai_auto'):self.text_ai_auto.select()
         row=ctk.CTkFrame(right,fg_color='transparent');row.pack(fill='x',padx=12,pady=5)
         ctk.CTkLabel(row,text='Số bài / bình luận tối đa').pack(side='left');self.max_posts=ctk.CTkEntry(row,width=55);self.max_posts.insert(0,'8');self.max_posts.pack(side='right')
         row=ctk.CTkFrame(right,fg_color='transparent');row.pack(fill='x',padx=12,pady=5)

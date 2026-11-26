@@ -299,6 +299,9 @@ def render(data, output, style='center', background='', music='', voice='ms-MY-Y
     except Exception:pass  # media is optional; never block a render on it
     from .comment_filter import select_posts
     posts=select_posts(data.get('posts',[]),int(max_posts),funny_only,log=log)
+    for p in posts:
+        if p.get('has_video') and (p.get('media') or {}).get('type')!='video':
+            log(f"Bài của @{p.get('username','')}: bài gốc có video nhưng chỉ lấy được ảnh bìa — phần đó trong video xuất ra sẽ đứng yên, không chạy.")
     if not posts: raise ValueError('Dự án chưa có bài viết.')
     output=Path(output).resolve();output.parent.mkdir(parents=True,exist_ok=True)
     if output.exists(): raise ValueError('Tên video đã tồn tại. Hãy chọn tên mới.')

@@ -87,6 +87,7 @@ class ProductionQueue:
                     pid=self.store.get_setting('text_ai_default')
                     profile=self.store.get_setting('text_apis',{}).get(pid or '')
                     if profile:correct_posts(data,public_profile(profile),self.store,log)
+                    else:log('Đã bật AI sửa lời đọc nhưng chưa cấu hình AI (mở Duyệt comment → Cấu hình AI) — dùng từ điển thường.')
                 except Exception as e:log('AI sửa lời đọc bị bỏ qua: '+str(e))
             self.store.update_job(jid,status='rendering',progress=0)
             output=self.renderer(data,job['output'],**options,log=log,progress=lambda p:self.store.update_job(jid,progress=float(p)),cancel=event)
