@@ -23,6 +23,9 @@ class Store:
             CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS logs(id INTEGER PRIMARY KEY AUTOINCREMENT,job_id TEXT,message TEXT NOT NULL,created TEXT NOT NULL);
             ''')
+            columns = {r['name'] for r in c.execute('PRAGMA table_info(jobs)')}
+            for name in ('started', 'finished'):
+                if name not in columns: c.execute('ALTER TABLE jobs ADD COLUMN '+name+' TEXT')
 
     @contextmanager
     def connect(self):
@@ -59,6 +62,8 @@ class Store:
         allowed={'status','progress','message','data'}
         if not set(fields)<=allowed:raise ValueError('Invalid job fields')
         fields['updated']=now()
+        if fields.get('status') in {'ready','failed','cancelled','interrupted'}:
+            fields['finished']=fields['updated']
         self.execute('UPDATE jobs SET '+','.join(k+'=?' for k in fields)+' WHERE id=?',(*fields.values(),jid))
 
     def log(self,jid,message):
@@ -66,18 +71,29 @@ class Store:
         self.update_job(jid,message=str(message))
 
     def recover(self):
-        self.execute("UPDATE jobs SET status='interrupted',message='Ứng dụng đã đóng giữa tác vụ. Chọn Thử lại để tiếp tục.',updated=? WHERE status IN ('fetching','rendering')",(now(),))
+        self.execute("UPDATE jobs SET status='interrupted',message='Ứng dụng đã đóng giữa tác vụ. Chọn Thử lại để tiếp tục.',updated=?,finished=? WHERE status IN ('fetching','rendering')",(now(),now()))
         self.execute("UPDATE uploads SET status='unknown',message='Phiên trước bị gián đoạn. Kiểm tra TikTok hoặc tra cứu publish_id trước khi gửi lại.',updated=? WHERE status IN ('initializing','uploading')",(now(),))
 
-    def claim(self):
+    def claim(self,jid=None):
         with self.connect() as c:
             c.execute('BEGIN IMMEDIATE')
-            r=c.execute("SELECT * FROM jobs WHERE status='queued' ORDER BY created,rowid LIMIT 1").fetchone()
+            r=c.execute("SELECT * FROM jobs WHERE status='queued'"+(" AND id=?" if jid else '')+" ORDER BY created,rowid LIMIT 1",(jid,) if jid else ()).fetchone()
             if not r:return None
-            c.execute("UPDATE jobs SET status='fetching',updated=? WHERE id=?",(now(),r['id']));return dict(r)
+            stamp=now()
+            c.execute("UPDATE jobs SET status='fetching',started=?,finished=NULL,updated=? WHERE id=?",(stamp,stamp,r['id']));return dict(r)
 
     def retry(self,jid):
-        self.execute("UPDATE jobs SET status='queued',progress=0,message='',updated=? WHERE id=? AND status IN ('failed','cancelled','interrupted')",(now(),jid))
+        self.execute("UPDATE jobs SET status='queued',progress=0,message='',started=NULL,finished=NULL,updated=? WHERE id=? AND status IN ('failed','cancelled','interrupted')",(now(),jid))
+
+    def save_review(self, jid, data):
+        with self.connect() as c:
+            job=c.execute('SELECT * FROM jobs WHERE id=?',(jid,)).fetchone()
+            if not job or job['status'] not in {'queued','failed','cancelled','interrupted'}:
+                raise ValueError('Tác vụ đã chạy hoặc hoàn tất. Hãy sửa từ Thư viện để tạo phiên bản mới.')
+            options=json.loads(job['options']);options.update(funny_only=False,max_posts=len(data['posts']))
+            updated=c.execute("UPDATE jobs SET data=?,options=?,updated=? WHERE id=? AND status IN ('queued','failed','cancelled','interrupted')",
+                             (json.dumps(data,ensure_ascii=False),json.dumps(options),now(),jid))
+            if not updated.rowcount:raise ValueError('Tác vụ vừa bắt đầu chạy. Tạm dừng hàng đợi rồi mở lại trình sửa.')
 
     def add_video(self,path,title,meta,job_id=None):
         path=str(Path(path).resolve());vid=uuid.uuid4().hex

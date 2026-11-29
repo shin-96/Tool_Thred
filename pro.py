@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from pathlib import Path
@@ -25,6 +26,7 @@ from threadstudio.secrets import protect, unprotect
 from threadstudio.voice_api import public_profile
 from threadstudio.voice_ui import VoicePanel
 from threadstudio.editing_ui import EditingPanel
+from threadstudio.timing import local_stamp,job_timing
 
 STATUS={'queued':'Chờ chạy','fetching':'Lấy nội dung','rendering':'Đang dựng','ready':'Hoàn tất','failed':'Lỗi','cancelled':'Đã hủy','interrupted':'Gián đoạn','initializing':'Khởi tạo','uploading':'Đang tải','processing':'TikTok xử lý','unknown':'Cần kiểm tra','browser_review':'Chờ duyệt trên TikTok','manual_published':'Bạn xác nhận đã đăng','SEND_TO_USER_INBOX':'Đã gửi vào hộp thư','PUBLISH_COMPLETE':'Đã đăng','FAILED':'TikTok từ chối','PROCESSING_UPLOAD':'TikTok nhận tệp','PROCESSING_DOWNLOAD':'TikTok tải tệp'}
 STYLES={'Thẻ giữa · mẫu 3':'center','Thẻ trên · mẫu 2':'top','Lưới xanh · mẫu 1':'grid'}
@@ -42,10 +44,10 @@ def table(parent,columns):
 class Workspace(ctk.CTk):
     def __init__(self):
         super().__init__();ctk.set_appearance_mode('dark');ctk.set_default_color_theme('green')
-        self.title('Threads Studio Pro | Production Workspace')
+        self.title('Threads Studio Pro 2.3 | Xưởng video & biên tập comment')
         self.geometry(f'{min(1420,self.winfo_screenwidth()-40)}x{min(920,self.winfo_screenheight()-70)}+10+10');self.minsize(1040,620)
         self.store=Store();self.events=queue.Queue();self.queue=ProductionQueue(self.store,self.store.get_setting('workers',2));self.browser=BrowserPublisher(self.store,lambda m:self.events.put(('message',m)));self.autopilot=AutoPilot(self.store,self.queue,self.get_api,lambda m:self.events.put(('message',m)))
-        self.selected_videos=set();self.closing=False;self.api_busy=False;self.creator_info=None;self.creator_account=None;self.api_lock=threading.Lock();self.signatures={}
+        self.selected_videos=set();self.closing=False;self.api_busy=False;self.creator_info=None;self.creator_account=None;self.api_lock=threading.Lock();self.signatures={};self.voice_choices=VOICES;self.last_refresh=0
         style=ttk.Style(self);style.theme_use('clam');style.configure('Treeview',background='#192422',foreground='#dfebe6',fieldbackground='#192422',rowheight=32,borderwidth=0,font=('Segoe UI',10));style.configure('Treeview.Heading',background='#22322e',foreground='#eaf4ef',font=('Segoe UI',10,'bold'),padding=8);style.map('Treeview',background=[('selected','#246955')])
         header=ctk.CTkFrame(self,fg_color='transparent');header.pack(fill='x',padx=22,pady=(15,8))
         ctk.CTkLabel(header,text='THREADS STUDIO  PRO',font=ctk.CTkFont(size=25,weight='bold')).pack(side='left')
@@ -89,7 +91,7 @@ class Workspace(ctk.CTk):
         self.sources.insert('1.0','https://www.threads.com/@nguyenhoang9292/post/DgJ0tcYj8Rp')
         actions=ctk.CTkFrame(left,fg_color='transparent');actions.pack(fill='x',padx=10)
         self.button(actions,'Nhập TXT / CSV',self.import_links,width=140);self.button(actions,'Nhập dự án',self.import_projects,width=130)
-        self.picked_data={};self.fetched_data={}
+        self.picked_data=self.store.get_setting('picked_projects',{});self.fetched_data={}
         self.button(actions,'Xem & chọn bình luận',self.pick_comments,width=175)
         self.button(actions,'Đăng nhập Threads',self.login_threads,width=150)
         ctk.CTkButton(left,text='Mở trình sửa & xem trước',command=self.open_editor).pack(anchor='w',padx=15,pady=5)
@@ -135,7 +137,7 @@ class Workspace(ctk.CTk):
         mv=float(self.music_vol.get());vv=float(self.voice_vol.get())
         if not 0<=mv<=100:raise ValueError('Âm lượng nhạc nền phải từ 0 đến 100%.')
         if not 0<=vv<=200:raise ValueError('Âm lượng giọng đọc phải từ 0 đến 200%.')
-        return dict(style=style,background=self.bg.get(),music=self.music.get(),music_volume=mv/100,voice_volume=vv/100,speech=bool(self.speech.get()),voice=VOICES[self.voice_menu.get()],max_posts=n,speed=speed,resolution=1080 if self.resolution.get()=='1080p' else 720,speech_fallback=bool(self.speech_fallback.get()),voice_api=api,edits=edits,funny_only=bool(self.funny_only.get()),censor_beep=bool(self.censor_beep.get()))
+        return dict(style=style,background=self.bg.get(),music=self.music.get(),music_volume=mv/100,voice_volume=vv/100,speech=bool(self.speech.get()),voice=VOICES[self.voice_menu.get()],max_posts=n,speed=speed,resolution=1080 if self.resolution.get()=='1080p' else 720,speech_fallback=bool(self.speech_fallback.get()),voice_api=api,edits=edits,funny_only=bool(self.funny_only.get()),censor_beep=bool(self.censor_beep.get()),speech_replacements=self.store.get_setting('speech_replacements',{}))
 
     def refresh_voice_choices(self):
         profiles=self.store.get_setting('voice_apis',{});self.api_voice_labels={'API · '+p['name']+' · '+pid[:6]:pid for pid,p in profiles.items()}
@@ -184,48 +186,14 @@ class Workspace(ctk.CTk):
         self.background(task)
 
     def open_comment_picker(self,url,data):
-        from threadstudio.comment_filter import auto_pick,is_ad,parse_likes
-        posts=data.get('posts',[]);replies=posts[1:]
-        win=ctk.CTkToplevel(self);win.title('Chọn bình luận vào video');win.geometry('780x580');win.transient(self)
-        ctk.CTkLabel(win,text='Bài gốc · @'+(posts[0]['username'] if posts else '?'),font=ctk.CTkFont(size=15,weight='bold'),anchor='w').pack(fill='x',padx=14,pady=(12,2))
-        ctk.CTkLabel(win,text=(posts[0]['text'][:220] if posts else ''),wraplength=740,justify='left',anchor='w',text_color='#9eb8ac').pack(fill='x',padx=14)
-        bar=ctk.CTkFrame(win,fg_color='transparent');bar.pack(fill='x',padx=10,pady=6)
-        counter=ctk.CTkLabel(bar,text='');counter.pack(side='right',padx=8)
-        frame=ctk.CTkScrollableFrame(win);frame.pack(fill='both',expand=True,padx=10,pady=4)
-        try:n=int(self.max_posts.get())
-        except Exception:n=8
-        preselect=auto_pick(posts,n) if self.funny_only.get() else {id(p) for p in replies}
-        variables=[]
-        def recount():counter.configure(text=f'Đã chọn {sum(1 for v in variables if v.get())} / {len(replies)} bình luận')
-        for p in replies:
-            var=tk.BooleanVar(value=id(p) in preselect);variables.append(var)
-            row=ctk.CTkFrame(frame,fg_color='transparent');row.pack(fill='x',pady=2)
-            ctk.CTkCheckBox(row,text='',variable=var,width=24,command=recount).pack(side='left')
-            tag=' · ⚠ nghi quảng cáo' if is_ad(p.get('text','')) else ''
-            if p.get('media'):tag+=' · có video đính kèm' if p['media'].get('type')=='video' else ' · có ảnh đính kèm'
-            likes=parse_likes(p);like_txt=f' · {int(likes)} like' if likes else ''
-            kw={'text_color':'#e88f8f'} if tag else {}
-            ctk.CTkLabel(row,text=f"@{p['username']}{like_txt}{tag} — "+' '.join(p.get('text','').split())[:130],wraplength=660,justify='left',anchor='w',**kw).pack(side='left',fill='x',expand=True)
-        def set_auto():
-            chosen=auto_pick(posts,int(self.max_posts.get()))
-            for p,var in zip(replies,variables):var.set(id(p) in chosen)
-            recount()
-        def set_all(value):
-            for var in variables:var.set(value)
-            recount()
-        self.button(bar,'Tự động chọn câu hài',set_auto,width=165);self.button(bar,'Chọn tất cả',lambda:set_all(True),width=105);self.button(bar,'Bỏ chọn hết',lambda:set_all(False),width=105)
-        def apply():
-            chosen=[p for p,var in zip(replies,variables) if var.get()]
-            self.picked_data[url]={'url':url,'posts':[posts[0]]+chosen}
-            self.max_posts.delete(0,'end');self.max_posts.insert(0,str(len(chosen)+1))
-            self.info.configure(text=f'Đã chốt {len(chosen)} bình luận cho bài …{url.rstrip("/").split("/")[-1]}. Bấm THÊM LINK VÀO HÀNG ĐỢI để tạo video đúng các câu này.')
-            win.destroy()
-        foot=ctk.CTkFrame(win,fg_color='transparent');foot.pack(fill='x',padx=10,pady=8)
-        ctk.CTkButton(foot,text='DÙNG CÁC CÂU ĐÃ CHỌN',command=apply).pack(side='right')
-        ctk.CTkButton(foot,text='Để tự động hoàn toàn',command=lambda:(self.picked_data.pop(url,None),win.destroy())).pack(side='right',padx=8)
-        recount()
-        try:win.grab_set()
-        except Exception:pass
+        from threadstudio.review_ui import CommentReview
+        def save(reviewed):
+            self.picked_data[url]=reviewed
+            self.store.setting('picked_projects',self.picked_data)
+            self.max_posts.delete(0,'end');self.max_posts.insert(0,str(len(reviewed['posts'])))
+            self.info.configure(text=f"Đã duyệt {len(reviewed['posts'])} bài/comment và lời đọc. Thêm vào hàng đợi để tạo đúng nội dung này.")
+        CommentReview(self,self.picked_data.get(url,data),save,
+                      options={'max_posts':int(self.max_posts.get()),'funny_only':bool(self.funny_only.get())},draft_key=url)
 
     def enqueue_links(self):
         try:
@@ -294,9 +262,9 @@ class Workspace(ctk.CTk):
         self.button(row,'▶ Bắt đầu chạy',lambda:(self.queue.start(),self.refresh()),width=160);self.button(row,'Tạm dừng nhận việc',lambda:(self.queue.pause(),self.refresh()),width=175)
         self.button(row,'Hủy mục chọn',self.cancel_jobs,width=120);self.button(row,'Thử lại mục lỗi',self.retry_jobs,width=130);self.button(row,'Sửa tác vụ',self.edit_job,width=115);self.button(row,'Mở thư mục',self.open_job_folder,width=120)
         row2=ctk.CTkFrame(tab,fg_color='transparent');row2.pack(fill='x',padx=10,pady=(6,0))
-        self.button(row2,'Xóa mục chọn',self.delete_jobs,width=130);self.button(row2,'Xóa toàn bộ',self.delete_all_jobs,width=120)
+        self.button(row2,'Duyệt nội dung / lời đọc',self.review_job,width=190);self.button(row2,'Xóa mục chọn',self.delete_jobs,width=130);self.button(row2,'Xóa toàn bộ',self.delete_all_jobs,width=120)
         self.queue_label=ctk.CTkLabel(tab,text='',anchor='w');self.queue_label.pack(fill='x',padx=15)
-        self.job_tree=table(tab,[('title','Video',230),('status','Trạng thái',120),('progress','Tiến độ',80),('message','Thông tin',480)])
+        self.job_tree=table(tab,[('title','Video',230),('status','Trạng thái',120),('progress','Tiến độ',70),('created','Tạo lúc · GMT+7',155),('elapsed','Đã chạy',80),('eta','Còn lại ~',80),('message','Thông tin',260)])
         self.job_tree.bind('<<TreeviewSelect>>',lambda _:self.show_job_logs())
         self.job_logs=ctk.CTkTextbox(tab,height=100,font=('Consolas',11));self.job_logs.pack(fill='x',padx=12,pady=(0,12))
 
@@ -367,14 +335,61 @@ class Workspace(ctk.CTk):
         row=ctk.CTkFrame(tab,fg_color='transparent');row.pack(fill='x',padx=10)
         self.search=ctk.CTkEntry(row,placeholder_text='Tìm tên video…',width=230);self.search.pack(side='left',padx=4);self.search.bind('<KeyRelease>',lambda _:self.refresh())
         self.button(row,'Nhập MP4 có sẵn',self.import_videos,width=150);self.button(row,'Xem video',self.play_video,width=110);self.button(row,'Sửa caption',self.edit_caption,width=120);self.button(row,'Xóa video',self.delete_videos,width=110);self.button(row,'Chọn để đăng TikTok',self.go_tiktok,width=180)
+        actions=ctk.CTkFrame(tab,fg_color='transparent');actions.pack(fill='x',padx=10)
+        self.button(actions,'Chèn media theo comment',self.edit_video_media,width=210);self.button(actions,'Sửa nội dung / lời đọc',self.review_video,width=185)
         body=ctk.CTkFrame(tab,fg_color='transparent');body.pack(fill='both',expand=True)
         self.library_left=ctk.CTkFrame(body);self.library_left.pack(side='left',fill='both',expand=True,padx=(6,5),pady=6)
-        self.library_tree=table(self.library_left,[('title','Video',250),('duration','Độ dài',80),('size','Khung hình',110),('status','TikTok',165)])
+        self.library_tree=table(self.library_left,[('title','Video',220),('created','Hoàn tất / nhập · GMT+7',165),('duration','Độ dài',70),('size','Khung hình',90),('status','TikTok',125)])
         self.library_tree.bind('<<TreeviewSelect>>',self.library_select)
         preview=ctk.CTkFrame(body,width=280);preview.pack(side='right',fill='y',padx=(5,6),pady=6);preview.pack_propagate(False)
         self.video_preview=ctk.CTkLabel(preview,text='Chọn một video',height=300);self.video_preview.pack(fill='x',padx=10,pady=10)
         self.video_details=ctk.CTkTextbox(preview,height=160);self.video_details.pack(fill='both',expand=True,padx=10,pady=(0,10))
         self.library_selection=ctk.CTkLabel(tab,text='Chưa chọn video',anchor='w');self.library_selection.pack(fill='x',padx=15,pady=5)
+
+    def edit_video_media(self):
+        self.tabs.set('Chèn meme / media');self.media_panel.use_selected()
+
+    def review_video(self):
+        from threadstudio.review_ui import CommentReview
+        records=self.selected_records()
+        if len(records)!=1:
+            messagebox.showinfo('Chọn video','Chọn đúng một video cần sửa.',parent=self);return
+        video=records[0];job=self.store.job(video['job_id']) if video['job_id'] else None
+        from threadstudio.editing import project_directory
+        project=project_directory(video['path'])
+        try:
+            if (project/'source.json').exists():
+                data=json.loads((project/'source.json').read_text(encoding='utf8'))
+                options=json.loads((project/'render_settings.json').read_text(encoding='utf8')) if (project/'render_settings.json').exists() else json.loads(job['options'])
+            elif job and job['data'] and json.loads(job['options']).get('operation')!='edit':
+                data=json.loads(job['data']);options=json.loads(job['options'])
+            else:raise ValueError('Video này không có dự án nội dung gốc. Hãy chọn bản tạo từ Threads để sửa lời đọc; video nhập ngoài vẫn có thể chèn media.')
+            def save(reviewed):
+                opts=dict(options,funny_only=False,max_posts=len(reviewed['posts']))
+                self.store.add_job(video['title']+'_sua_loi_doc',data.get('url',job['source'] if job else ''),opts,reviewed,Path(video['path']).parent)
+                self.tabs.set('Hàng đợi');self.refresh();self.notify('Đã lưu nội dung sửa thành tác vụ mới. Bấm Bắt đầu chạy để xuất phiên bản mới.')
+            CommentReview(self,data,save,options=options,draft_key=video['path'])
+        except Exception as e:messagebox.showerror('Dự án nội dung',str(e),parent=self)
+
+    def review_job(self):
+        selected=self.job_tree.selection()
+        if len(selected)!=1:
+            messagebox.showinfo('Chọn tác vụ','Chọn đúng một tác vụ cần duyệt.',parent=self);return
+        job=self.store.job(selected[0]);options=json.loads(job['options'])
+        if job['status'] not in {'queued','failed','cancelled','interrupted'} or options.get('operation')=='edit':
+            messagebox.showinfo('Duyệt nội dung','Chọn tác vụ tạo video đang chờ hoặc lỗi. Video hoàn tất có thể sửa từ Thư viện.',parent=self);return
+        def open_review(data):
+            from threadstudio.review_ui import CommentReview
+            def save(reviewed):
+                self.store.save_review(job['id'],reviewed);self.refresh();self.notify('Đã cập nhật nội dung và lời đọc cho tác vụ.')
+            CommentReview(self,data,save,options=options,draft_key=job['id'])
+        if job['data']:open_review(json.loads(job['data']));return
+        self.notify('Đang lấy đầy đủ nội dung để duyệt…')
+        def task():
+            from threadstudio.source import fetch_thread
+            data=fetch_thread(job['source'],self.notify,limit=60) if job['source'].startswith('https://') else json.loads(Path(job['source']).read_text(encoding='utf8'))
+            self.events.put(('ui',lambda:open_review(data)))
+        self.background(task)
 
     def import_videos(self):
         paths=filedialog.askopenfilenames(filetypes=[('Video','*.mp4 *.mov *.mkv *.webm')])
@@ -395,7 +410,7 @@ class Workspace(ctk.CTk):
             if v['thumbnail'] and Path(v['thumbnail']).exists():
                 im=Image.open(v['thumbnail']);im.thumbnail((245,320));self.thumbnail=ctk.CTkImage(im,size=im.size);self.video_preview.configure(image=self.thumbnail,text='')
             else:self.video_preview.configure(image=None,text='Chưa có ảnh xem trước')
-            self.video_details.delete('1.0','end');self.video_details.insert('1.0',v['title']+'\n\n'+v['caption']+'\n\n'+v['path'])
+            self.video_details.delete('1.0','end');self.video_details.insert('1.0',v['title']+'\nHoàn tất / nhập: '+local_stamp(v['created'])+' (GMT+7)\n\n'+v['caption']+'\n\n'+v['path'])
         self.update_selection()
 
     def play_video(self):
@@ -620,8 +635,8 @@ class Workspace(ctk.CTk):
         path=filedialog.asksaveasfilename(defaultextension='.csv',initialfile='production_report.csv',filetypes=[('CSV','*.csv')])
         if not path:return
         with open(path,'w',encoding='utf-8-sig',newline='') as f:
-            w=csv.writer(f);w.writerow(['Video','Trạng thái','Tiến độ','Đường dẫn','Thông tin'])
-            for j in self.store.jobs():w.writerow([j['title'],STATUS.get(j['status'],j['status']),round(j['progress']*100),j['output'],j['message']])
+            w=csv.writer(f);w.writerow(['Video','Trạng thái','Tiến độ','Tạo lúc GMT+7','Bắt đầu GMT+7','Kết thúc GMT+7','Đã chạy','Còn lại ước tính','Đường dẫn','Thông tin'])
+            for j in self.store.jobs():w.writerow([j['title'],STATUS.get(j['status'],j['status']),round(j['progress']*100),local_stamp(j['created']),local_stamp(j['started']),local_stamp(j['finished']),*job_timing(j),j['output'],j['message']])
         self.notify('Đã xuất báo cáo: '+path)
 
     def sync_tree(self,name,tree,rows):
@@ -639,11 +654,11 @@ class Workspace(ctk.CTk):
         jobs=self.store.jobs();videos=self.store.videos();uploads=self.store.uploads();counts={s:sum(j['status']==s for j in jobs) for s in ['queued','fetching','rendering','ready','failed']}
         self.stats.configure(text=f"{len(videos)} video  ·  {counts['queued']} chờ  ·  {counts['fetching']+counts['rendering']} đang chạy  ·  {counts['failed']} lỗi")
         self.queue_label.configure(text=f"{'ĐANG NHẬN VIỆC' if self.queue.enabled else 'TẠM DỪNG NHẬN VIỆC'}  ·  Tối đa {self.queue.workers} tác vụ đồng thời")
-        self.sync_tree('jobs',self.job_tree,[(j['id'],[j['title'],STATUS.get(j['status'],j['status']),str(round(j['progress']*100))+'%',j['message'][:200]]) for j in jobs])
+        self.sync_tree('jobs',self.job_tree,[(j['id'],[j['title'],STATUS.get(j['status'],j['status']),str(round(j['progress']*100))+'%',local_stamp(j['created']),*job_timing(j),j['message'][:200]]) for j in jobs])
         recent={}
         for u in reversed(uploads):recent[u['video_id']]=STATUS.get(u['status'],u['status'])
         q=self.search.get().lower().strip()
-        self.sync_tree('videos',self.library_tree,[(v['id'],[v['title'],f"{int(v['duration']//60)}:{int(v['duration']%60):02}",f"{v['width']} × {v['height']}",recent.get(v['id'],'Chưa gửi')]) for v in videos if q in v['title'].lower()])
+        self.sync_tree('videos',self.library_tree,[(v['id'],[v['title'],local_stamp(v['created']),f"{int(v['duration']//60)}:{int(v['duration']%60):02}",f"{v['width']} × {v['height']}",recent.get(v['id'],'Chưa gửi')]) for v in videos if q in v['title'].lower()])
         self.selected_videos&={v['id'] for v in videos};self.update_selection()
         self.sync_tree('uploads',self.upload_tree,[(u['id'],[u['title'],u['account'],u['mode'],STATUS.get(u['status'],u['status']),u['message']]) for u in uploads])
         if hasattr(self,'auto_status'):
@@ -655,7 +670,8 @@ class Workspace(ctk.CTk):
         try:
             while not self.events.empty():
                 kind,value=self.events.get()
-                if kind=='message':self.status.configure(text=str(value))
+                if kind=='ui':value()
+                elif kind=='message':self.status.configure(text=str(value))
                 elif kind=='error':self.status.configure(text=str(value));messagebox.showerror('Thông báo',str(value),parent=self)
                 elif kind=='api_done':self.api_busy=False;self.notify('Lô gửi TikTok đã kết thúc. Xem lịch sử và tra cứu trạng thái.')
                 elif kind=='creator':
@@ -667,14 +683,18 @@ class Workspace(ctk.CTk):
                 elif kind=='comments':
                     url,data=value;self.open_comment_picker(url,data)
                 elif kind=='media_preview':
-                    im,total=value;self.media_preview_img=ctk.CTkImage(im,size=im.size);self.media_panel.preview.configure(image=self.media_preview_img,text='');self.status.configure(text=f'Xem trước · video sau chỉnh sửa dài {total:.2f} giây. Bấm Lưu lớp media sau mỗi thay đổi thông số.')
-            self.refresh()
-        finally:self.after(1000,self.poll)
+                    im,total,path=value
+                    if self.media_panel.source and self.media_panel.source['path']==path:
+                        self.media_panel._pv_size=im.size;self.media_preview_img=ctk.CTkImage(im,size=im.size);self.media_panel.preview.configure(image=self.media_preview_img,text='');self.status.configure(text=f'Xem trước · video sau chỉnh sửa dài {total:.2f} giây. Bấm Lưu lớp media sau mỗi thay đổi thông số.')
+            if time.monotonic()-self.last_refresh>=1:self.refresh();self.last_refresh=time.monotonic()
+        finally:self.after(50,self.poll)
 
     def close(self):
         if self.api_busy:
             messagebox.showinfo('Đang tải TikTok','Chờ lượt gửi hoàn tất trước khi đóng để giữ trạng thái chính xác.');return
         if self.queue.active and not messagebox.askokcancel('Đóng công cụ','Các tác vụ dựng đang chạy sẽ được dừng. Khi mở lại có thể chọn Thử lại.'):return
+        if self.media_panel.form_dirty and self.media_panel.path.get().strip() and not self.media_panel.apply():return
+        self.media_panel.save_draft();self.media_panel._playing=False;self.media_panel._stop_audio()
         self.closing=True;self.queue.shutdown();self.browser.close()
         if self.browser.thread:self.browser.thread.join(2)
         self.destroy()

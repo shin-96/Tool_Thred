@@ -120,10 +120,14 @@ class Studio(ctk.CTk):
         lb=tk.Listbox(win,bg='#242b29',fg='white',selectbackground='#26785d',width=27,exportselection=False,font=('Arial',12));lb.grid(row=0,column=0,sticky='nsew',padx=12,pady=12)
         pane=ctk.CTkFrame(win);pane.grid(row=0,column=1,sticky='nsew',padx=(0,12),pady=12)
         ctk.CTkLabel(pane,text='Tên tài khoản').pack(anchor='w',padx=12,pady=(12,3));name=ctk.CTkEntry(pane);name.pack(fill='x',padx=12)
-        ctk.CTkLabel(pane,text='Nội dung (sẽ tự chia trang khi dài)').pack(anchor='w',padx=12,pady=(12,3));body=ctk.CTkTextbox(pane,height=300);body.pack(fill='both',expand=True,padx=12,pady=(0,8))
+        ctk.CTkLabel(pane,text='Nội dung hiển thị (sẽ tự chia trang khi dài)').pack(anchor='w',padx=12,pady=(12,3));body=ctk.CTkTextbox(pane,height=160);body.pack(fill='both',expand=True,padx=12,pady=(0,8))
+        ctk.CTkLabel(pane,text='Lời đọc chính xác · có thể sửa viết tắt · trống = im lặng').pack(anchor='w',padx=12)
+        reading=ctk.CTkTextbox(pane,height=100);reading.pack(fill='both',expand=True,padx=12,pady=(3,8))
         selected=[0]
         def show(index):
             selected[0]=index;name.delete(0,'end');name.insert(0,posts[index]['username']);body.delete('1.0','end');body.insert('1.0',posts[index]['text'])
+            from threadstudio.speech_text import speech_for_post
+            reading.delete('1.0','end');reading.insert('1.0',speech_for_post(posts[index]))
         def refresh(index=0):
             lb.delete(0,'end')
             for i,p in enumerate(posts):lb.insert('end',f'{i+1}. @{p["username"]}')
@@ -131,11 +135,14 @@ class Studio(ctk.CTk):
         def apply():
             if not name.get().strip() or not body.get('1.0','end').strip():raise ValueError('Tên và nội dung không được để trống.')
             posts[selected[0]]['username']=name.get().strip().lstrip('@');posts[selected[0]]['text']=body.get('1.0','end').strip()
+            posts[selected[0]]['spoken']=reading.get('1.0','end-1c').strip()
         def save_current():
             try:apply();refresh(selected[0])
             except Exception as e:messagebox.showerror('Kiểm tra nội dung',str(e),parent=win)
         def choose(_):
-            if lb.curselection():show(lb.curselection()[0])
+            if lb.curselection():
+                try:apply();show(lb.curselection()[0])
+                except Exception as e:messagebox.showerror('Kiểm tra nội dung',str(e),parent=win)
         lb.bind('<<ListboxSelect>>',choose)
         def add():posts.append({'username':'user','text':'Bình luận mới','date':'','stats':[]});refresh(len(posts)-1)
         def delete():
@@ -146,6 +153,10 @@ class Studio(ctk.CTk):
             if 0<=j<len(posts):posts[i],posts[j]=posts[j],posts[i];refresh(j)
         actions=ctk.CTkFrame(win,fg_color='transparent');actions.grid(row=1,column=0,columnspan=2,padx=12,pady=(0,12),sticky='ew')
         for title,cmd in [('Lưu đoạn đang sửa',save_current),('Thêm',add),('Xóa',delete),('↑',lambda:move(-1)),('↓',lambda:move(1))]:ctk.CTkButton(actions,text=title,width=85,command=cmd).pack(side='left',padx=3)
+        def regenerate():
+            from threadstudio.speech_text import expand_speech
+            reading.delete('1.0','end');reading.insert('1.0',expand_speech(body.get('1.0','end-1c')))
+        ctk.CTkButton(actions,text='Gợi ý lời đọc',width=110,command=regenerate).pack(side='left',padx=3)
         def done():
             try:apply();self.set_data(d);self.preview_index=0;self.preview();win.destroy()
             except Exception as e:messagebox.showerror('Kiểm tra nội dung',str(e),parent=win)

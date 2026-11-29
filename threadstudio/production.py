@@ -27,24 +27,34 @@ def video_metadata(path):
 class ProductionQueue:
     def __init__(self,store,workers=2,renderer=render,fetcher=fetch_thread):
         self.store=store;self.workers=max(1,min(3,int(workers)));self.renderer=renderer;self.fetcher=fetcher
-        self.active={};self.lock=threading.Lock();self.enabled=False;self.stopping=False
+        self.active={};self.lock=threading.Lock();self.enabled=False;self.stopping=False;self.requested=[]
         self.store.recover()
         self.thread=threading.Thread(target=self._dispatch,daemon=True);self.thread.start()
 
     def start(self):self.enabled=True
-    def pause(self):self.enabled=False
+    def start_job(self,jid):
+        """Export one edit without starting unrelated queued, potentially paid jobs."""
+        with self.lock:
+            if jid not in self.requested:self.requested.append(jid)
+    def pause(self):
+        self.enabled=False
+        with self.lock:self.requested.clear()
     def cancel(self,jid):
         with self.lock:
             item=self.active.get(jid)
             if item:item[1].set()
-            else:self.store.execute("UPDATE jobs SET status='cancelled' WHERE id=? AND status='queued'",(jid,))
+            else:
+                from .store import now
+                stamp=now();self.store.execute("UPDATE jobs SET status='cancelled',finished=?,updated=? WHERE id=? AND status='queued'",(stamp,stamp,jid))
 
     def _dispatch(self):
         while not self.stopping:
             with self.lock:
                 self.active={j:v for j,v in self.active.items() if v[0].is_alive()}
-                if self.enabled and len(self.active)<self.workers:
-                    job=self.store.claim()
+                if (self.enabled or self.requested) and len(self.active)<self.workers:
+                    job=None
+                    while self.requested and not job:job=self.store.claim(self.requested.pop(0))
+                    if not job and self.enabled:job=self.store.claim()
                     if job:
                         event=threading.Event();t=threading.Thread(target=self._work,args=(job,event),daemon=True)
                         self.active[job['id']]=(t,event);t.start()
@@ -80,7 +90,10 @@ class ProductionQueue:
                 if summary:
                     renamed=Path(output).with_name(slugify_title(summary)+'_'+jid[:8]+'.mp4')
                     if renamed!=Path(output):
-                        if renamed.exists():renamed.unlink()
+                        old_work=Path(output).parent/(Path(output).stem+'_project')
+                        new_work=renamed.parent/(renamed.stem+'_project')
+                        if renamed.exists() or new_work.exists():raise ValueError('Tên phiên bản đã tồn tại.')
+                        if old_work.exists():old_work.rename(new_work)
                         Path(output).replace(renamed);output=str(renamed);title=summary
                         self.store.execute('UPDATE jobs SET title=?,output=? WHERE id=?',(title,output,jid))
             except Exception:pass

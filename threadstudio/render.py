@@ -16,7 +16,7 @@ import re
 import requests
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
-ROOT = Path(sys.executable).resolve().parent if getattr(sys,'frozen',False) else Path(__file__).resolve().parent.parent
+ROOT = Path(os.environ['THREADSTUDIO_HOME']).resolve() if os.environ.get('THREADSTUDIO_HOME') else (Path(sys.executable).resolve().parent if getattr(sys,'frozen',False) else Path(__file__).resolve().parent.parent)
 FONTS = Path(os.environ.get('WINDIR', 'C:/Windows')) / 'Fonts'
 W, H = 720, 1280
 SPEECH_GATE=threading.Semaphore(1)
@@ -288,7 +288,7 @@ def synthesize_censored(spoken, voice, audio, log, cancel, fallback, voice_api=N
     return label
 
 
-def render(data, output, style='center', background='', music='', voice='ms-MY-YasminNeural', speech=True, speed=175, max_posts=12, resolution=720, log=print, progress=lambda x:None, cancel=None, speech_fallback=True,voice_api=None,edits=None,funny_only=False,music_volume=0.12,voice_volume=1.0,censor_beep=True):
+def render(data, output, style='center', background='', music='', voice='ms-MY-YasminNeural', speech=True, speed=175, max_posts=12, resolution=720, log=print, progress=lambda x:None, cancel=None, speech_fallback=True,voice_api=None,edits=None,funny_only=False,music_volume=0.12,voice_volume=1.0,censor_beep=True,speech_replacements=None):
     if not shutil.which('ffmpeg') or not shutil.which('ffprobe'):
         raise RuntimeError('Cần FFmpeg và ffprobe trong PATH. Chạy CAI_DAT.cmd.')
     if style not in {'center','top','grid'}:raise ValueError('Mẫu không hợp lệ.')
@@ -305,6 +305,8 @@ def render(data, output, style='center', background='', music='', voice='ms-MY-Y
     work=output.parent/(output.stem+'_project');work.mkdir(exist_ok=True)
     cache=work/'avatars';cache.mkdir(exist_ok=True)
     (work/'source.json').write_text(json.dumps(data,ensure_ascii=False,indent=2),encoding='utf8')
+    settings=dict(style=style,background=str(background),music=str(music),voice=voice,speech=speech,speed=speed,max_posts=max_posts,resolution=resolution,speech_fallback=speech_fallback,voice_api=voice_api,edits=edits,funny_only=funny_only,music_volume=music_volume,voice_volume=voice_volume,censor_beep=censor_beep,speech_replacements=speech_replacements)
+    (work/'render_settings.json').write_text(json.dumps(settings,ensure_ascii=False,indent=2),encoding='utf8')
     if style!='grid':
         background=Path(background) if background else ROOT/'assets'/'gameplay.mp4'
         if not background.is_file(): raise ValueError('Chọn video nền MP4 trước khi xuất.')
@@ -316,6 +318,8 @@ def render(data, output, style='center', background='', music='', voice='ms-MY-Y
         pinned=card(posts[0],pp[0],0,len(pp),cache,size=22,square=True)
     for pi,post in enumerate(posts):
         chunks=pages(post,max_lines=9 if style=='grid' else 18,size=22 if style=='grid' else 25)
+        from .speech_text import speech_pages
+        readings=speech_pages(post,chunks,speech_replacements)
         for ci,lines in enumerate(chunks):
             if cancel and cancel.is_set():raise Cancelled('Đã hủy chuẩn bị video.')
             c=card(post,lines,ci,len(chunks),cache,size=22 if style=='grid' else 25,square=style in {'grid','top'})
@@ -336,7 +340,7 @@ def render(data, output, style='center', background='', music='', voice='ms-MY-Y
                     shadow=Image.new('RGBA',(W,H));shadow.paste((0,0,0,110),(50,top+7,670,top+c.height+12));shadow=shadow.filter(ImageFilter.GaussianBlur(13));frame.alpha_composite(shadow)
                     frame.alpha_composite(c,(52,top));frame.save(png)
                     media_box=(60,box_y,600,box_h)
-            segments.append({'text':' '.join(lines),'png':png,'author':post['username'],'media':media,'media_box':media_box})
+            segments.append({'text':' '.join(lines),'spoken':readings[ci],'post_index':pi,'page':ci,'png':png,'author':post['username'],'media':media,'media_box':media_box})
     log(f'Đang dựng {len(segments)} cảnh từ {len(posts)} bài/bình luận…')
     parts=[]; timeline=[]; elapsed=0
     for i,s in enumerate(segments):
@@ -345,9 +349,8 @@ def render(data, output, style='center', background='', music='', voice='ms-MY-Y
         png=s['png']
         audio=work/f'voice_{i:03}.mp3'
         actual_voice=None
-        from .speech_text import expand_speech
-        spoken=expand_speech(s['text'])  # card keeps the original text; only the voice reads the expanded form
-        if speech:
+        spoken=s['spoken']
+        if speech and spoken:
             actual_voice=synthesize_censored(spoken,voice,audio,log,cancel,speech_fallback,voice_api,censor_beep)
             dur=float(probe(audio)['format']['duration'])+.5
         else:dur=max(3.5,len(spoken.split())/int(speed)*60+1.0)
@@ -376,10 +379,10 @@ def render(data, output, style='center', background='', music='', voice='ms-MY-Y
         else:
             cmd+=['-stream_loop','-1','-ss',str(elapsed%float(probe(background)['format']['duration'])),'-i',background,'-loop','1','-framerate','30','-i',png]
             vf=f'[0:v]scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,setsar=1[bg];[bg][1:v]overlay=0:0:shortest=1,scale={resolution}:{int(resolution*16/9)//2*2},format=yuv420p[v]';aidx=2
-        if speech:cmd+=['-i',audio]
+        if speech and spoken:cmd+=['-i',audio]
         else:cmd+=['-f','lavfi','-i','anullsrc=r=44100:cl=stereo']
         cmd+=['-filter_complex_threads','2','-filter_complex',vf+f';[{aidx}:a]apad,aresample=44100[a]','-map','[v]','-map','[a]','-t',f'{dur:.3f}','-r','30','-c:v','libx264','-threads','4','-preset','veryfast','-crf','20','-c:a','aac','-ar','44100','-ac','2','-movflags','+faststart',out]
-        run(cmd,cancel);parts.append(out);timeline.append({'start':round(elapsed,3),'duration':round(dur,3),'author':s['author'],'text':s['text'],'spoken':spoken,'voice':actual_voice});elapsed+=dur;progress((i+1)/(len(segments)+1))
+        run(cmd,cancel);parts.append(out);timeline.append({'start':round(elapsed,3),'duration':round(dur,3),'post_index':s['post_index'],'page':s['page'],'author':s['author'],'text':s['text'],'spoken':spoken,'voice':actual_voice});elapsed+=dur;progress((i+1)/(len(segments)+1))
     concat=work/'concat.txt';concat.write_text('\n'.join("file '"+p.name+"'" for p in parts),encoding='utf8')
     joined=work/'joined.mp4'
     run(['ffmpeg','-v','error','-y','-f','concat','-safe','0','-i',concat,'-c','copy','-movflags','+faststart',joined],cancel)
@@ -395,11 +398,8 @@ def render(data, output, style='center', background='', music='', voice='ms-MY-Y
         edited=work/'with_media.mp4'
         if edited.exists():edited.unlink()
         edit_video(staging,edited,edits,log=log,cancel=cancel,timeline=timeline);staging=edited
-        inserts=[e for e in normalized if e['mode']=='insert']
-        for scene in timeline:
-            start=scene['start'];end=start+scene['duration']
-            scene['start']=round(start+sum(e['duration'] for e in inserts if e['start']<=start),3)
-            scene['duration']=round(scene['duration']+sum(e['duration'] for e in inserts if start<e['start']<end),3)
+        from .editing import shifted_timeline
+        timeline=shifted_timeline(timeline,normalized)
     info=probe(staging)
     if not any(x['codec_type']=='video' for x in info['streams']) or float(info['format']['duration'])<elapsed-1:raise RuntimeError('Kiểm tra video xuất thất bại.')
     staging.replace(output)

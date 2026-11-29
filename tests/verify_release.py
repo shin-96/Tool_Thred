@@ -16,8 +16,8 @@ def normalized(value):
 
 
 def verify(root,release=None):
-    root=Path(root);release=Path(release) if release else root/'dist/ThreadsStudioPro21';archive=CArchiveReader(str(release/'ThreadsStudioPro.exe'));pyz=archive.open_embedded_archive('PYZ.pyz')
-    modules=['pro','app','threadstudio.source','threadstudio.render','threadstudio.store','threadstudio.production','threadstudio.tiktok','threadstudio.browser_publish','threadstudio.secrets','threadstudio.voice_api','threadstudio.voice_ui','threadstudio.editing','threadstudio.editing_ui']
+    root=Path(root);release=Path(release) if release else root/'dist/ThreadsStudioPro23';archive=CArchiveReader(str(release/'ThreadsStudioPro.exe'));pyz=archive.open_embedded_archive('PYZ.pyz')
+    modules=['pro','app','threadstudio.source','threadstudio.render','threadstudio.store','threadstudio.production','threadstudio.tiktok','threadstudio.browser_publish','threadstudio.secrets','threadstudio.voice_api','threadstudio.voice_ui','threadstudio.editing','threadstudio.editing_ui','threadstudio.review_ui','threadstudio.timing','threadstudio.speech_text','threadstudio.comment_filter','threadstudio.titles']
     for name in modules:
         code=marshal.loads(archive.extract(name)) if name=='pro' else pyz.extract(name)
         source=root/(name.replace('.','/')+'.py');compiled=compile(source.read_text(encoding='utf8'),str(source),'exec',optimize=0)

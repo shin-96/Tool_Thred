@@ -121,7 +121,17 @@ def _neighbor(text, m, after):
     return (words[0] if after else words[-1]).lower()
 
 
-def expand_speech(text):
+def expand_speech(text, replacements=None):
+    # Personal phrases take priority and are protected from further expansion.
+    protected = []
+    replacements={str(k).strip():str(v) for k,v in (replacements or {}).items() if str(k).strip()}
+    if replacements:
+        pattern = re.compile(r'(?<!\w)(?:' + '|'.join(re.escape(k) for k in sorted(replacements, key=len, reverse=True) if k.strip()) + r')(?!\w)', re.I)
+        lookup = {k.casefold(): v for k, v in replacements.items()}
+        def protect(m):
+            protected.append(str(lookup[m.group().casefold()]))
+            return '\ue000' + str(len(protected)-1) + '\ue001'
+        text = pattern.sub(protect, text or '')
     text = EMOJI.sub('', text or '')
     for junk in ('=))', ':))', ':)', ':v', '^^', '~~', '...'):
         text = text.replace(junk, '.' if junk == '...' else ' ')
@@ -143,4 +153,42 @@ def expand_speech(text):
         return ABBR.get(low, m.group(0))
 
     text = re.sub(r'[A-Za-zÀ-ỹĐđ]+', repl, text)
+    text = re.sub(r'\ue000(\d+)\ue001', lambda m: protected[int(m[1])], text)
     return re.sub(r'\s+', ' ', text).strip()
+
+
+def speech_for_post(post, replacements=None):
+    """An explicit spoken field is final: never guess again after user review."""
+    if 'spoken' in post and post['spoken'] is not None:
+        return str(post['spoken']).strip()
+    return expand_speech(post.get('text', ''), replacements)
+
+
+def speech_pages(post, chunks, replacements=None):
+    """Partition a reviewed reading across card pages without repeating it."""
+    if 'spoken' not in post or post['spoken'] is None:
+        return [expand_speech(' '.join(lines), replacements) for lines in chunks]
+    words = speech_for_post(post).split()
+    weights = [max(1, len(' '.join(lines))) for lines in chunks]
+    total = sum(weights); cursor = 0; used = 0; result = []
+    for i, weight in enumerate(weights):
+        used += weight
+        end = len(words) if i == len(weights)-1 else round(len(words)*used/total)
+        result.append(' '.join(words[cursor:end])); cursor = end
+    return result
+
+
+def abbreviation_hints(text, replacements=None):
+    """Surface dictionary guesses, including ambiguous abbreviations, for review."""
+    tokens = re.findall(r'\b[A-Za-zÀ-ỹĐđ]+\b', text or '')
+    ambiguous = {'bn', 'bt', 'hn', 'đk', 'ph', 'a', 'b', 's', 't', 'm', 'k', 'e', 'v', 'z', 'ac', 'tk', 'nt', 'tn'}
+    seen = set(); hints = []
+    custom = {k.casefold(): v for k, v in (replacements or {}).items()}
+    for token in tokens:
+        key = token.casefold()
+        if key in seen: continue
+        seen.add(key)
+        if key in ABBR or key in ambiguous or key in custom:
+            value = custom.get(key, ABBR.get(key, 'chưa đoán'))
+            hints.append(f'{token} → {value}' + (' (?)' if key in ambiguous and key not in custom else ''))
+    return hints

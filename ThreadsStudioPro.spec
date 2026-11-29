@@ -49,13 +49,13 @@ coll = COLLECT(
     strip=False,
     upx=True,
     upx_exclude=[],
-    name='ThreadsStudioPro21',
+    name='ThreadsStudioPro23',
 )
 
 # Runtime assets stay beside the EXE, where the editable desktop workspace expects them.
 from pathlib import Path
 import shutil
-release_dir = Path(DISTPATH) / 'ThreadsStudioPro21'
+release_dir = Path(DISTPATH) / 'ThreadsStudioPro23'
 (release_dir / 'assets').mkdir(exist_ok=True)
 (release_dir / 'outputs').mkdir(exist_ok=True)
 shutil.copy2(Path(SPECPATH) / 'assets' / 'gameplay.mp4', release_dir / 'assets' / 'gameplay.mp4')

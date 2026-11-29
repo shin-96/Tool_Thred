@@ -1,5 +1,55 @@
 # Threads Studio Pro
 
+## Bản 2.3 — Thêm / cập nhật từ viết tắt ngay khi duyệt
+
+Ngay dưới thanh công cụ trong **Duyệt comment & sửa lời đọc**, nhập **Từ viết tắt** và **Nghĩa / cách đọc**, rồi bấm **Lưu / cập nhật từ** hoặc Enter. Ví dụ `đt` → `điện thoại`. Dữ liệu được lưu ngay trong từ điển riêng, dùng chung cho các bài mới và được nhớ sau khi đóng / mở ứng dụng. Nhập lại cùng từ để cập nhật nghĩa; không phân biệt chữ hoa / thường và chỉ thay đúng từ, không thay một phần trong từ dài hơn.
+
+Khi lưu, các lời đọc tự động đang hiển thị được cập nhật ngay và ghi vào bản nháp; dòng gợi ý cũng đổi theo nghĩa mới. Lời đọc đã sửa tay, lựa chọn Đọc theo chữ gốc và cảnh im lặng được giữ nguyên. Muốn áp dụng từ điển mới cho một câu đã sửa tay, bấm **Gợi ý lại lời đọc** ở câu đó. Nút **Từ điển riêng** vẫn cho phép sửa nhiều từ cùng lúc và áp dụng theo cùng cách.
+
+Nút **LƯU & DÙNG NỘI DUNG** vẫn chốt nội dung của video; cập nhật từ điển không sửa các video MP4 đã xuất. Bản mới nằm ở `dist/ThreadsStudioPro23`; hai tệp `MO_PRO.cmd` / `MO_TOOL.cmd` ưu tiên bản này khi đã kiểm tra xong. Nếu đang mở bản cũ, lưu nội dung đang sửa, đóng app rồi mở lại bằng CMD để dùng bản 2.3 với cùng dữ liệu.
+
+## Bản 2.2 — Duyệt lời đọc và chèn theo từng comment
+
+Mở **MO_PRO.cmd** hoặc **MO_TOOL.cmd** ngay trong thư mục dự án. Hai nút mở ưu tiên bản 2.2 khi có `dist/ThreadsStudioPro22/READY`. Dữ liệu dùng chung tại `data/` của thư mục chứa nút mở; giữ nguyên thư mục này để tiếp tục dùng hàng đợi, giọng API và thư viện cũ. Nếu chạy EXE trực tiếp, ứng dụng dùng dữ liệu cạnh EXE; nên mở qua hai tệp CMD để dùng đúng dữ liệu hiện tại.
+
+### Duyệt bộ lọc và sửa phát âm
+
+1. Trong **Tạo hàng loạt**, dán link rồi chọn **Xem & chọn bình luận**. Mỗi bài/comment có một khung riêng, gồm nội dung hiển thị và **Lời đọc chính xác**. Bộ lọc chỉ gợi ý chọn câu; comment nghi quảng cáo vẫn xuất hiện để bạn chọn giữ.
+2. Sửa trực tiếp lời đọc, ví dụ `bn ở hn có bt...` → `bạn ở Hà Nội có biết...`. Các gợi ý có **(?)** là từ có nhiều nghĩa, cần tự kiểm tra. Bộ từ điển là quy tắc, không phải mô hình hiểu ngữ cảnh và không bảo đảm đoán đúng mọi viết tắt.
+3. **Gợi ý lại lời đọc** tạo lại từ nội dung hiện tại; **Đọc theo chữ gốc** giữ nguyên chữ. Sửa nội dung bên trái không tự ghi đè lời đọc đã duyệt bên phải. Để trống lời đọc khi muốn cảnh im lặng. Cài đặt bíp che từ tục vẫn áp dụng khi được bật.
+4. **Từ điển riêng** cho phép nhập mỗi dòng `viết tắt = cách đọc`, ví dụ `hn = Hà Nội`. Quy tắc riêng được ưu tiên và dùng cho các video mới chưa có lời đọc duyệt. Với câu đã duyệt, bấm Gợi ý lại để áp dụng. Một câu có thể sửa riêng mà không đổi nghĩa viết tắt ở các câu khác.
+5. **Nghe thử lời đọc** dùng giọng hiện đang chọn hoặc giọng của tác vụ. Với giọng API, thao tác này có thể sử dụng hạn mức của dịch vụ như chức năng nghe thử API hiện có.
+6. Có thể đổi thứ tự, thêm comment, bỏ chọn comment, lưu nháp và xuất dự án JSON. **LƯU & DÙNG NỘI DUNG** chốt cả câu đã chọn và lời đọc; sau đó thêm vào hàng đợi. Nội dung đã chốt được lưu qua lần mở app tiếp theo. Đóng cửa sổ duyệt tự lưu bản nháp; mở lại sẽ khôi phục cả câu từng bỏ chọn để bạn có thể chọn lại.
+7. Tác vụ chưa chạy: chọn trong **Hàng đợi → Duyệt nội dung / lời đọc**. Video đã tạo: chọn trong **Thư viện → Sửa nội dung / lời đọc**, lưu thành tác vụ mới rồi Bắt đầu chạy. Chức năng này cần dự án gốc; video MP4 nhập ngoài hoặc bản chỉ ghép media không có dự án lời đọc thì sửa lời đọc từ bản Threads gốc.
+
+Nội dung dài vẫn chia nhiều trang. Lời đọc đã sửa được chia theo các trang, không lặp lại toàn bộ lời đọc ở mỗi trang; bản 2.2 ghi danh tính comment vào timeline để các trang của cùng một comment nằm chung một khung media. Các timeline cũ thiếu danh tính comment sẽ hiện theo từng cảnh.
+
+### Chèn ảnh, video và âm thanh sau khi đã xuất
+
+1. Chọn một video trong **Thư viện**, bấm **Chèn media theo comment**. Tab **Theo comment** liệt kê bài gốc và từng comment, nội dung cùng mốc bắt đầu/kết thúc.
+2. Chọn **Trong lúc đọc comment** để phủ ảnh/video hoặc phát âm thanh cùng câu đọc. Chọn **Sau comment (chèn đoạn)** để chèn ảnh/clip thành một đoạn riêng sau câu đó, rồi tiếp tục video gốc. Âm thanh riêng luôn phát cùng comment.
+3. Ngay trong khung comment, bấm **+ Ảnh**, **+ Video** hoặc **+ Âm thanh**. Media được sao chép vào thư mục dữ liệu và tự lưu nháp. Mặc định dài tối đa 3 giây; lớp phát trong comment được giới hạn theo thời lượng comment.
+4. Bấm **Sửa lớp** dưới comment để mở **Thông số lớp**: chỉnh thời điểm, thời lượng, vị trí, âm lượng, độ hiện, keyframe hoặc xóa lớp. Bấm **Lưu lớp media** sau khi chỉnh; khi xuất, những thay đổi trong biểu mẫu đang sửa cũng được lưu. Nút lưu nháp hoạt động sau thay đổi lớp, kéo timeline, keyframe và di chuyển lớp.
+5. **LƯU & XUẤT FILE MỚI** lưu bản nháp và tự bắt đầu hàng đợi. File hoàn tất xuất hiện trong Thư viện. Video gốc giữ nguyên. Bản mới có timeline comment đã dịch đúng theo các đoạn chèn, có thể chọn và tiếp tục chèn thêm ở lần sau.
+
+Mỗi video có bản nháp media riêng, mở lại video sẽ khôi phục các lớp đang chỉnh. Bộ media của video gốc không tự áp dụng lại lên bản đã xuất, vì các lớp đó đã được ghép vào hình/tiếng của bản mới. Có thể tiếp tục thêm lớp mới lên bản đó.
+
+Video nhập ngoài không có timeline comment thì dùng **Thông số lớp**, Cảnh = 0. Video cũ bị mất liên kết timeline do đổi tên được tìm lại bằng mã tác vụ khi chỉ có một dự án khớp. Không thể tự tách lại comment từ một MP4 không có dữ liệu dự án.
+
+### Theo dõi thời gian
+
+**Hàng đợi** hiển thị thời điểm tạo, thời gian đã chạy và thời gian còn lại **ước tính (~)** khi có tiến độ dựng. **Thư viện** hiển thị thời điểm hoàn tất/nhập cùng độ dài video. Giờ hiển thị theo GMT+7. Báo cáo CSV có thêm mốc bắt đầu/kết thúc. Tác vụ cũ chưa ghi thời gian chạy hiển thị dấu gạch; bản nâng cấp không tự dựng lại lịch sử này. Ước tính có thể thay đổi khi ghép media hoặc các cảnh có thời lượng khác nhau.
+
+### Kiểm tra bản nâng cấp
+
+```powershell
+python -m unittest discover -s tests -v
+python -m PyInstaller --noconfirm ThreadsStudioPro.spec
+python tests/verify_release.py dist/ThreadsStudioPro22
+```
+
+Chỉ tạo tệp `dist/ThreadsStudioPro22/READY` sau khi kiểm tra bản đóng gói thành công. Tệp này giúp nút mở không chọn một bản đóng gói chưa hoàn tất. Khi tự đóng gói, đóng bản EXE 2.2 đang chạy trước.
+
 ## Bản 2.1 — API giọng đọc và chèn media
 
 ### Kết nối thêm giọng đọc

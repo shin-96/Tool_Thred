@@ -26,11 +26,47 @@ def media_info(path):
     return {'image':False,'width':v['width'],'height':v['height'],'audio':any(s['codec_type']=='audio' for s in info['streams']),'duration':float(info['format'].get('duration',0))}
 
 
+def project_directory(source):
+    p=Path(source);direct=p.parent/(p.stem+'_project')
+    if (direct/'timeline.json').exists():return direct
+    # Older builds renamed MP4 only. Match its unique job suffix to the old project.
+    suffix=p.stem.rsplit('_',1)[-1]
+    if len(suffix)==8 and all(c in '0123456789abcdef' for c in suffix.lower()):
+        candidates=[f for f in p.parent.glob('*_'+suffix+'_project') if (f/'timeline.json').exists()]
+        if len(candidates)==1:return candidates[0]
+    return direct
+
+
 def scene_timeline(source):
-    p=Path(source);timeline=p.parent/(p.stem+'_project')/'timeline.json'
+    timeline=project_directory(source)/'timeline.json'
     if not timeline.exists():return []
     try:return json.loads(timeline.read_text(encoding='utf8'))
     except Exception:return []
+
+
+def shifted_timeline(timeline, edits):
+    """Keep comment ranges aligned after insertions, including scene boundaries."""
+    inserts=[e for e in edits if e['mode']=='insert']
+    result=[]
+    for scene in timeline:
+        row=dict(scene);start=float(row['start']);end=start+float(row['duration'])
+        row['start']=round(start+sum(e['duration'] for e in inserts if e['start']<=start),3)
+        row['duration']=round(float(row['duration'])+sum(e['duration'] for e in inserts if start<e['start']<end),3)
+        result.append(row)
+    return result
+
+
+def comment_blocks(source):
+    """Group paginated scenes into comment cards; older timelines use one per scene."""
+    blocks=[]
+    for i,scene in enumerate(scene_timeline(source)):
+        key=scene.get('post_index',i)
+        if blocks and blocks[-1]['key']==key:
+            blocks[-1]['duration']=scene['start']+scene['duration']-blocks[-1]['start']
+            blocks[-1]['text']+=' '+scene.get('text','')
+        else:
+            blocks.append(dict(key=key,scene=i+1,start=scene['start'],duration=scene['duration'],author=scene.get('author',''),text=scene.get('text','')))
+    return blocks
 
 
 
@@ -124,7 +160,7 @@ def normalize(items,duration,timeline=None):
         if d['scene']:
             if not 1<=d['scene']<=len(timeline):raise ValueError('Không có cảnh này. Video ngoài tool chọn Cảnh = 0.')
             scene=timeline[d['scene']-1]
-            if d['start']>scene['duration'] or (d['mode']=='overlay' and d['start']+d['duration']>scene['duration']+.04):raise ValueError('Media vượt thời lượng cảnh đã chọn.')
+            if d['start']>scene['duration'] or (d['mode'] in ('overlay','audio') and d['start']+d['duration']>scene['duration']+.04):raise ValueError('Media vượt thời lượng cảnh đã chọn.')
             d['start']+=scene['start']
         if d['mode']=='insert' and d['start']>duration+.03:raise ValueError('Điểm chèn đoạn vượt độ dài video gốc.')
         if not d['info']['image']:
@@ -136,7 +172,7 @@ def normalize(items,duration,timeline=None):
     for d in result:
         if d['mode'] in ('overlay','audio'):
             # Scene-relative overlays follow the original scene after preceding reaction inserts.
-            if d['scene']:d['start']+=sum(i['duration'] for i in inserts if i['start']<=d['start'])
+            if d['scene'] or 'comment_key' in d:d['start']+=sum(i['duration'] for i in inserts if i['start']<=d['start'])
             if d['start']+d['duration']>total+.04:raise ValueError('Lớp phủ vượt thời lượng video sau khi chèn. Giảm thời lượng hoặc đổi thời điểm.')
     return result,total
 
@@ -187,7 +223,8 @@ def edit_video(source,output,items,log=print,progress=lambda _:None,cancel=None,
     if source==output or output.exists():raise ValueError('Chỉnh sửa luôn xuất tệp mới; không ghi đè video gốc hoặc tệp đã tồn tại.')
     info=probe(source);v=next(s for s in info['streams'] if s['codec_type']=='video');width,height=v['width'],v['height'];duration=float(info['format']['duration'])
     if not items:raise ValueError('Chưa thêm meme, ảnh hoặc clip.')
-    edits,total=normalize(items,duration,timeline if timeline is not None else scene_timeline(source))
+    timeline=timeline if timeline is not None else scene_timeline(source)
+    edits,total=normalize(items,duration,timeline)
     output.parent.mkdir(parents=True,exist_ok=True);work=output.parent/(output.stem+'_edit');work.mkdir(exist_ok=True)
     inserts=sorted((e for e in edits if e['mode']=='insert'),key=lambda e:(e['start'],e['order']));base=source
     if inserts:
@@ -245,37 +282,51 @@ def edit_video(source,output,items,log=print,progress=lambda _:None,cancel=None,
             if e['fade_out']>0:chain+=f',afade=t=out:st={max(0,e["duration"]-e["fade_out"])}:d={e["fade_out"]}'
             filters.append(chain+f',adelay={delay}:all=1[au{j}]');audio_labels.append(f'[au{j}]')
         filters.append(''.join(audio_labels)+f'amix=inputs={len(audio_labels)}:duration=first:normalize=0,alimiter=limit=0.95[a]')
-        cmd+=['-filter_complex_threads','2','-filter_complex',';'.join(filters),'-map',f'[{previous}]','-map','[a]','-t',str(final_duration),'-r','30','-c:v','libx264','-threads','4','-preset','veryfast','-crf','20','-pix_fmt','yuv420p','-c:a','aac','-ar','44100','-ac','2','-movflags','+faststart',staging]
+        cmd+=['-filter_complex_threads','2','-filter_complex',';'.join(filters),'-map',f'[{previous}]' if previous!='0:v' else '0:v','-map','[a]','-t',str(final_duration),'-r','30','-c:v','libx264','-threads','4','-preset','veryfast','-crf','20','-pix_fmt','yuv420p','-c:a','aac','-ar','44100','-ac','2','-movflags','+faststart',staging]
         run(cmd,cancel)
     check=probe(staging)
     if abs(float(check['format']['duration'])-total)>.15+len(inserts)*.08:raise RuntimeError('Thời lượng sau chỉnh sửa không khớp. Chưa xuất tệp cuối.')
     if cancel and cancel.is_set():raise Cancelled('Đã hủy chỉnh sửa.')
-    staging.replace(output);(work/'edit_manifest.json').write_text(json.dumps({'source':str(source),'edits':items,'duration':check['format']['duration']},ensure_ascii=False,indent=2),encoding='utf8')
+    project=output.parent/(output.stem+'_project');project.mkdir(exist_ok=True)
+    manifest={'source':str(source),'edits':items,'duration':check['format']['duration']}
+    (project/'edit_manifest.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding='utf8')
+    (work/'edit_manifest.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding='utf8')
+    (project/'timeline.json').write_text(json.dumps(shifted_timeline(timeline,edits),ensure_ascii=False,indent=2),encoding='utf8')
+    staging.replace(output)
     progress(1);log('Đã xuất bản chỉnh sửa: '+str(output));return output
 
 
 def mix_preview_audio(source,items,output):
-    """Audio-only mix for editor preview playback: base sound + audio tracks + clip sound.
-    Insert time-shifts are not applied (the inserted clip's sound plays at its start point
-    over the base), which is close enough to judge how an edit sounds. Returns False when
-    there is nothing audible."""
+    """Use the export time model: inserts pause original audio; tracks follow comments."""
     from .render import probe, run
-    info=probe(source);total=float(info['format'].get('duration',0));edits,_=normalize(items,total)
-    cmd=['ffmpeg','-v','error','-y','-i',str(source)];filters=[];labels=[]
-    if any(s['codec_type']=='audio' for s in info['streams']):
-        filters.append('[0:a]aresample=44100[a0]');labels.append('[a0]')
-    idx=0
-    for e in edits:
-        audible=e['mode']=='audio' or (e['audio'] and e['info'].get('audio'))
-        if not audible:continue
-        idx+=1;cmd+=['-stream_loop','-1','-ss',str(e['offset']),'-i',e['path']]
+    info=probe(source);duration=float(info['format']['duration']);edits,total=normalize(items,duration,scene_timeline(source))
+    original_audio=any(s['codec_type']=='audio' for s in info['streams'])
+    audible=[e for e in edits if e['info']['audio'] and (e['mode']=='audio' or e['audio'])]
+    if not original_audio and not audible:return False
+    cmd=['ffmpeg','-v','error','-y','-i',str(source)];filters=[];indices={}
+    for idx,e in enumerate(audible,1):
+        indices[e['order']]=idx;cmd+=['-stream_loop','-1','-ss',str(e['offset']),'-i',e['path']]
+    parts=[]
+    def part(index,start,length,volume=1):
+        if length<.01:return
+        label=f'p{len(parts)}'
+        chain=f'[{index}:a]atrim=start={start}:duration={length},asetpts=PTS-STARTPTS' if index is not None else f'anullsrc=r=44100:cl=stereo,atrim=duration={length}'
+        filters.append(chain+f',aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,volume={volume},apad,atrim=duration={length}[{label}]');parts.append(f'[{label}]')
+    cursor=0
+    for e in sorted((e for e in edits if e['mode']=='insert'),key=lambda e:(e['start'],e['order'])):
+        part(0 if original_audio else None,cursor,e['start']-cursor)
+        part(indices.get(e['order']),0,e['duration'],e['volume']);cursor=e['start']
+    part(0 if original_audio else None,cursor,duration-cursor)
+    filters.append(''.join(parts)+f'concat=n={len(parts)}:v=0:a=1[bed]');labels=['[bed]']
+    for e in audible:
+        if e['mode']=='insert':continue
+        idx=indices[e['order']]
         chain=f'[{idx}:a]atrim=duration={e["duration"]},asetpts=PTS-STARTPTS,aresample=44100,volume={e["volume"]}'
         if e['mode']=='audio':
             if e['fade_in']>0:chain+=f',afade=t=in:st=0:d={e["fade_in"]}'
             if e['fade_out']>0:chain+=f',afade=t=out:st={max(0,e["duration"]-e["fade_out"])}:d={e["fade_out"]}'
         filters.append(chain+f',adelay={int(e["start"]*1000)}:all=1[au{idx}]');labels.append(f'[au{idx}]')
-    if not labels:return False
-    filters.append(''.join(labels)+f'amix=inputs={len(labels)}:duration=first:normalize=0,alimiter=limit=0.95[a]')
+    filters.append(''.join(labels)+f'amix=inputs={len(labels)}:duration=first:normalize=0,alimiter=limit=0.95:latency=1[a]')
     cmd+=['-filter_complex',';'.join(filters),'-map','[a]','-t',str(total),'-ar','44100','-ac','2',str(output)]
     run(cmd);return True
 
